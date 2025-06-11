@@ -7,13 +7,6 @@ import cv2
 
 """
 Updated preprocessing script for the PNG‑only RSNA breast‑cancer dataset.
-
-Changes  ⇢
-* **Removed** every DICOM‑specific dependency (`pydicom`, `convert_dcm_to_png`).
-* **Recursively walks** `DATA_DIR` to find all PNGs (mirrors sub‑dir layout in `OUTPUT_DIR`).
-* **Keeps** the CLAHE / bilateral / denoise pipeline and GMIC breast‑cropping.
-* **Renamed** `get_pngs` → `process_pngs` to reflect its role.
-* **Derives** `image_id` directly from the file stem; adjust if your naming differs.
 """
 
 # ---------------------------------------------------------------------------
@@ -73,9 +66,9 @@ def process_pngs(data_dir: Path = DATA_DIR, output_dir: Path = OUTPUT_DIR):
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Load metadata (laterality ↔ image_id) once
-    train_csv = data_dir.parent.parent / "train.csv"  # adjust if located elsewhere
+    train_csv = data_dir.parent / "train.csv"  # adjust if located elsewhere
     if not train_csv.exists():
-        raise FileNotFoundError("train.csv /home/student/yermakoa/Documents/RSNABreastCancerDetection/src/data_preprocessing.pynot found – needed for laterality / labels.")
+        raise FileNotFoundError("train.csv not found – needed for laterality / labels.")
     df = pd.read_csv(train_csv)
 
     png_paths: list[Path] = [p for p in data_dir.rglob("*.png")]
