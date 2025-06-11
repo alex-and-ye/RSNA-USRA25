@@ -21,7 +21,7 @@ from sklearn.preprocessing import LabelEncoder
 
 # -----------------------------------------------------------------------------
 # Configuration ----------------------------------------------------------------
-OUTPUT_DIR = Path("data_splits")
+OUTPUT_DIR = Path(__file__).resolve().parent / "data" / "data_splits"
 TEST_RATIO = 0.10           # 10 % of patients → test set
 RANDOM_STATE = 42           # Reproducibility seed
 
