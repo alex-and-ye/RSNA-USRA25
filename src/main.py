@@ -2,12 +2,8 @@ from DataPreprocessor import DataPreprocessor
 
 # Initialize preprocessor
 preprocessor = DataPreprocessor(
-    # data_path="../data/input_dcms",
-    # data_path="../data/cancer",
-    # data_path="../data",
-    data_path = "../../RSNABreastCancerDetection/data/rsna-breast-cancer-detection/train_images",
+    data_path = "../data",
     output_path="../processed_data", 
-    output_path="../../processed_data", 
     resize_to=(512, 512),
     crop=True,
     apply_voilut=True,
@@ -45,8 +41,8 @@ def main():
     }
     
     # Paths (adjust these to your data)
-    csv_path = '../../train.csv'  # Your CSV file with scan_id, patient_id, cancer columns
-    data_root = '../../processed_data'      # Root directory containing patient folders with .npy files
+    csv_path = '../train.csv'  # Your CSV file with scan_id, patient_id, cancer columns
+    data_root = '../processed_data'      # Root directory containing patient folders with .npy files
     
     # Create trainer
     trainer = BreastCancerTrainer(config)
