@@ -245,7 +245,7 @@ class DataPreprocessor:
     
     # the best cropping method so far, using connected components. Use library, dont write your own, lol
     def crop_image(self, arr: np.ndarray,
-                      intensity_threshold: int = 300,
+                      intensity_threshold: int = 0,
                       padding: int = 50) -> np.ndarray:
         """
         Crop to the largest bright blob (likely the breast region) using connected components.

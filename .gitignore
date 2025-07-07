@@ -1,3 +1,5 @@
-data/
+data_512/
+data_1024/
+images_as_pngs_512/
 myenv/
 processed_data/
