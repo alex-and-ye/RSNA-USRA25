@@ -1,8 +1,6 @@
 # import os
 import numpy as np
-import pydicom
-from pydicom.pixel_data_handlers.util import apply_voi_lut
-import pydicom
+# Removed DICOM dependencies – we now process PNG images located under the project-root `data/` folder
 import cv2
 from pathlib import Path
 import logging
@@ -14,14 +12,14 @@ class DataPreprocessor:
     def __init__(self, data_path: str, output_path: str, resize_to: Tuple[int, int] = (512, 512), 
                  crop: bool = True, apply_voilut: bool = True, stretch: bool = True, attach_patch: bool = False):
         """
-        Initialize DataPreprocessor for DICOM files.
+        Initialize DataPreprocessor for 512×512 PNG images.
         
         Args:
-            data_path: Path to input DICOM files
-            output_path: Path to save processed files
-            resize_to: Target size as (width, height)
+            data_path: Path to input PNG files
+            output_path: Path to save processed files (.npy)
+            resize_to: Target size as (width, height); default 512×512
             crop: Whether to crop images to remove background
-            apply_voilut: Whether to apply VOI LUT transformation
+            apply_voilut: Kept for backward compatibility (no effect for PNG)
             attach_patch: Whether to attach patches (not implemented)
         """
         self.data_path = Path(data_path)
@@ -85,41 +83,34 @@ class DataPreprocessor:
         self.logger.info("Loading data...")
         # Implement actual loading logic here
 
-    def dcm_to_array(self, path: Union[str, Path]) -> np.ndarray:
+    def image_to_array(self, path: Union[str, Path]) -> np.ndarray:
         """
-        Convert DICOM file to numpy array.
-        
+        Load a PNG image and convert it to a float32 numpy array.
+
         Args:
-            path: Path to DICOM file
-            
+            path: Path to the PNG file
+
         Returns:
-            numpy array of pixel data
-            
-        Raises:
-            Exception: If DICOM file cannot be read or processed
+            Grayscale image as a float32 numpy array
         """
         try:
-            if self.apply_voilut:
-                dicom = pydicom.dcmread(path)
-                # arr = dicom.pixel_array.astype(np.float64)  # Ensure float for processing, original was uint16. No need anymore
-                arr = apply_voi_lut(dicom.pixel_array, dicom) # # output float64, but still integer values
-                
-                # Fixed variable name bug: was 'data', should be 'arr'
-                if dicom.PhotometricInterpretation == "MONOCHROME1":
-                    arr = arr.max() - arr  # Proper inversion for MONOCHROME1
-            else:
-                # Alternative implementation using dicomsdl (commented out)
-                self.logger.warning("Non-VOI LUT processing not fully implemented")
-                dicom = pydicom.dcmread(path)
-                arr = dicom.pixel_array.astype(np.float32)
-                
-                if dicom.PhotometricInterpretation == "MONOCHROME1":
-                    arr = arr.max() - arr
+            # Load image – keeping 16-bit depth if present
+            arr = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+
+            if arr is None:
+                raise FileNotFoundError(f"Unable to read image: {path}")
+
+            # If the image has 3 channels convert to grayscale (health-care PNGs are usually already single-channel)
+            if arr.ndim == 3:
+                arr = cv2.cvtColor(arr, cv2.COLOR_BGR2GRAY)
+
+            # Convert to float32 for downstream processing
+            arr = arr.astype(np.float32)
 
             return arr
-            
+
         except Exception as e:
-            self.logger.error(f"Error processing DICOM file {path}: {str(e)}")
+            self.logger.error(f"Error processing image {path}: {str(e)}")
             raise
 
     def min_max_normalize(self, arr: np.ndarray) -> np.ndarray:
@@ -492,7 +483,7 @@ class DataPreprocessor:
         """
         try:
             self.logger.info(f"Processing {file_path}...")
-            arr = self.dcm_to_array(file_path)
+            arr = self.image_to_array(file_path)
             
             if self.crop:
                 arr = self.crop_image(arr)
@@ -510,18 +501,18 @@ class DataPreprocessor:
             self.logger.error(f"Failed to process {file_path}: {str(e)}")
             return None
 
-    def process_dcm(self):
+    def process_images(self):
         """
-        Main method to process all DICOM files in the data path.
-        Fixed method name (was processing 'PNG' in log message but processing DCM files).
-        Arrays are saved as .npy files float32 format.
+        Process **PNG** images (512×512 target) found inside `self.data_path`.
+        The directory can contain nested patient folders. Processed numpy arrays
+        are stored in the mirrored structure under `self.output_path`.
         """
-        self.logger.info("Starting DICOM preprocessing...")
+        self.logger.info("Starting PNG preprocessing…")
         
         processed_count = 0
         failed_count = 0
 
-        for file_path in self.data_path.rglob('*.dcm'):
+        for file_path in self.data_path.rglob('*.png'):
             arr = self.process_single_dcm(file_path)
             
             if arr is not None:
@@ -541,19 +532,18 @@ class DataPreprocessor:
 
         self.logger.info(f"Processing complete. Processed: {processed_count}, Failed: {failed_count}")
 
+    # Back-compatibility alias (older code may call `process_dcm`)
+    process_dcm = process_images
+
     def get_statistics(self) -> dict:
         """
-        Get statistics about the dataset.
-        
-        Returns:
-            Dictionary with dataset statistics
+        Gather simple statistics about the PNG dataset.
         """
-        dcm_files = list(self.data_path.rglob('*.dcm'))
+        png_files = list(self.data_path.rglob('*.png'))
         return {
-            'total_dcm_files': len(dcm_files),
+            'total_png_files': len(png_files),
             'data_path': str(self.data_path),
             'output_path': str(self.output_path),
             'resize_to': self.resize_to,
-            'crop_enabled': self.crop,
-            'voilut_enabled': self.apply_voilut
+            'crop_enabled': self.crop
         }

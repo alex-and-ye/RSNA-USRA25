@@ -2,7 +2,7 @@ from DataPreprocessor import DataPreprocessor
 
 # Initialize preprocessor
 preprocessor = DataPreprocessor(
-    data_path = "../data",
+    data_path = "../data_1024",
     output_path="../processed_data", 
     resize_to=(512, 512),
     crop=True,
@@ -14,8 +14,8 @@ preprocessor = DataPreprocessor(
 stats = preprocessor.get_statistics()
 print(stats)
 
-# Process all files
-preprocessor.process_dcm()
+# Process all images
+preprocessor.process_images()
 
 #=============================================================================
 
@@ -57,3 +57,4 @@ if __name__ == "__main__":
     # Register the global exception handler
     sys.excepthook = BreastCancerTrainer.handle_exception
     main()
+    
