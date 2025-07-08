@@ -25,35 +25,63 @@
 
 from BreastCancerTrainer import BreastCancerTrainer
 import sys
+import argparse
 
 def main():
     """Main function to run training."""
-    # Configuration
+    parser = argparse.ArgumentParser(
+        description="Train the BreastCancer model with configurable hyperparameters and paths."
+    )
+
+    # Model and training hyperparameters
+    parser.add_argument('--model_name', default='efficientnet_b0', help="Model:'vit' or 'efficientnet_b0' or 'resnet50' or 'densenet121' or 'convnext_tiny'")
+    parser.add_argument('--num_classes', type=int, default=2, help='Number of output classes')
+    parser.add_argument('--pretrained', type=lambda x: str(x).lower() in ['true', '1', 'yes'], default=True,
+                        help='Use pretrained weights (true/false)')
+    parser.add_argument('--patched', type=lambda x: str(x).lower() in ['true', '1', 'yes'], default=True,
+                        help='Train on patch-based dataset (true/false)')
+    parser.add_argument('--batch_size', type=int, default=32)
+    parser.add_argument('--learning_rate', type=float, default=1e-4)
+    parser.add_argument('--weight_decay', type=float, default=1e-4)
+    parser.add_argument('--epochs', type=int, default=40)
+    parser.add_argument('--patience', type=int, default=40,
+                        help='Early stopping patience')
+    parser.add_argument('--num_workers', type=int, default=4)
+    parser.add_argument('--k_folds', type=int, default=5)
+    parser.add_argument('--target_col', default='cancer')
+    parser.add_argument('--output_dir', default='outputs_with_patch')
+
+    # Data paths
+    parser.add_argument('--csv_path', default='train_expanded.csv', help='Path to CSV with metadata')
+    parser.add_argument('--data_root', default='processed_data', help='Root directory with processed data')
+
+    args = parser.parse_args()
+
+    # Configuration dictionary expected by BreastCancerTrainer
     config = {
-        'model_name': 'efficientnet_b0',  # or 'vit'  # or 'efficientnet_b0' or 'resnet50' or 'densenet121' or 'convnext_tiny'
-        'num_classes': 2,
-        'pretrained': True,
-        'patched': True,
-        'batch_size': 32,
-        'learning_rate': 1e-4,
-        'weight_decay': 1e-4,
-        'epochs': 40,
-        'patience': 40,
-        'num_workers': 4,
-        'k_folds': 5,
-        'target_col': 'cancer',
-        'output_dir': 'outputs_with_patch'
+        'model_name': args.model_name,
+        'num_classes': args.num_classes,
+        'pretrained': args.pretrained,
+        'patched': args.patched,
+        'batch_size': args.batch_size,
+        'learning_rate': args.learning_rate,
+        'weight_decay': args.weight_decay,
+        'epochs': args.epochs,
+        'patience': args.patience,
+        'num_workers': args.num_workers,
+        'k_folds': args.k_folds,
+        'target_col': args.target_col,
+        'output_dir': args.output_dir,
     }
-    
-    # Paths (adjust these to your data)
-    csv_path = 'train_expanded.csv'  # Your CSV file with scan_id, patient_id, cancer columns
-    data_root = 'processed_data'      # Root directory containing patient folders with .npy files
+
+    csv_path = args.csv_path
+    data_root = args.data_root
     
     # Create trainer
     trainer = BreastCancerTrainer(config)
     
     # Run K-fold cross validation
-    fold_results = trainer.train_with_kfold(csv_path, data_root, k_folds=5)
+    fold_results = trainer.train_with_kfold(csv_path, data_root, k_folds=args.k_folds)
     
     print("Training completed successfully!")
 
