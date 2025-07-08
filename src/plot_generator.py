@@ -1,3 +1,5 @@
+# TO RUN: python src/plot_generator.py --csv outputs/outputs_with_patch/fold_5_metrics.csv --output_dir plots/patch_fold5 --show
+
 import argparse
 from pathlib import Path
 

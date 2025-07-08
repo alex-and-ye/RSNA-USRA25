@@ -4,3 +4,4 @@ outputs/
 myenv/
 processed_data/
 __pycache__/
+plots/
