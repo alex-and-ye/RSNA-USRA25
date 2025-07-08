@@ -84,7 +84,7 @@ class BreastCancerTrainer:
         ch.setFormatter(formatter)
 
         # File handler
-        fh = logging.FileHandler(f'{self.config['output_dir']}/training_log.txt', mode='a')  # append to file
+        fh = logging.FileHandler(f"{self.config['output_dir']}/training_log.txt", mode='a')  # append to file
         fh.setLevel(logging.INFO)
         fh.setFormatter(formatter)
 
@@ -451,14 +451,14 @@ class BreastCancerTrainer:
                 f'Train Balanced Acc: {train_metrics["balanced_accuracy"]:.4f}, '
                 f'Train pF1: {train_metrics["pF1"]:.4f}, '
                 f'Train MacroF1: {train_metrics["macroF1"]:.4f}, '
-                f'Train AUC: {train_metrics.get('auc_roc', 0.0):.4f}, '
+                f'Train AUC: {train_metrics.get("auc_roc", 0.0):.4f}, '
                 f'Train Recall: {train_metrics["recall"]:.4f}, '
                 f'Train Precision: {train_metrics["precision"]:.4f}, '
                 f'Val Acc: {val_metrics["accuracy"]:.4f}, '
                 f'Val Balanced Acc: {val_metrics["balanced_accuracy"]:.4f}, '
                 f'Val pF1: {val_metrics["pF1"]:.4f}, '
                 f'Val MacroF1: {val_metrics["macroF1"]:.4f}, '
-                f'Val AUC: {val_metrics.get('auc_roc', 0.0):.4f}, '
+                f'Val AUC: {val_metrics.get("auc_roc", 0.0):.4f}, '
                 f'Val Recall: {val_metrics["recall"]:.4f}, '
                 f'Val Precision: {val_metrics["precision"]:.4f}'
             )
