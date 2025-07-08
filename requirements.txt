@@ -5,9 +5,7 @@ scikit-learn
 matplotlib
 tqdm
 opencv-python
-# pydicom
 scipy
-cv2
 
 # PyTorch and torchvision
 torch
