@@ -2,7 +2,7 @@ import pandas as pd
 import numpy as np
 
 # Load the original CSV
-df = pd.read_csv('../../train.csv')
+df = pd.read_csv('train.csv')
 
 # Step 1: Replace string booleans with integers
 df = df.replace({'False': 0, 'True': 1})
@@ -38,7 +38,7 @@ df[bool_cols] = df[bool_cols].astype(int)
 df['age'] = (df['age'] - df['age'].mean()) / df['age'].std()
 
 # Step 6: Save
-df.to_csv('../../train_expanded.csv', index=False)
+df.to_csv('train_expanded.csv', index=False)
 print("Expanded CSV saved as train_expanded.csv")
 
 # 30 columns

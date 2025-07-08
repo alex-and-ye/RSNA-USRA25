@@ -37,7 +37,7 @@ class BreastCancerTrainer:
             device: Device to use ('cuda', 'cpu', or None for auto-detection)
         """
         self.config = config
-        self.device = device if device else ('cuda' if torch.cuda.is_available() else 'cpu')
+        self.device = device if device else ('cuda:1' if torch.cuda.is_available() else 'cpu')
         
         # Setup logging
         self._setup_logging()
@@ -84,6 +84,8 @@ class BreastCancerTrainer:
         self.logger = logging.getLogger(__name__)
         self.logger.setLevel(logging.INFO)
         self.logger.propagate = False  # prevent duplicate logs if root logger is configured elsewhere
+
+        os.makedirs(self.config['output_dir'], exist_ok=True)
 
         # Define log format
         formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
