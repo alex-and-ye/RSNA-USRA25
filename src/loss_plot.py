@@ -2,7 +2,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 
 # Replace with your actual CSV file path
-csv_file = 'outputs7-efficientnetb0/fold_2_metrics.csv'
+csv_file = 'outputs_no_patch/fold_5_metrics.csv'
 
 # Read the CSV
 df = pd.read_csv(csv_file)
@@ -24,7 +24,7 @@ plt.plot(epochs, train_loss, label='Train Loss', marker='o')
 plt.plot(epochs, val_loss, label='Validation Loss', marker='x')
 plt.xlabel('Epoch')
 plt.ylabel('Loss')
-plt.title('Training vs Validation bal_acc (efficientnetb0-fold2)')
+plt.title('Training vs Validation bal_acc (efficientnetb0-fold5)')
 plt.legend()
 plt.grid(True)
 plt.tight_layout()
