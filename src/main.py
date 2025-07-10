@@ -49,7 +49,14 @@ def main():
     parser.add_argument('--num_workers', type=int, default=4)
     parser.add_argument('--k_folds', type=int, default=5)
     parser.add_argument('--target_col', default='cancer')
-    parser.add_argument('--output_dir', default='outputs_with_patch')
+    parser.add_argument('--output_dir', default='outputs/outputs_with_patch')
+
+    # NEW soft label hyperparameters
+    parser.add_argument('--soft_label', type=lambda x: str(x).lower() in ['true', '1', 'yes'], default=False,
+                        help='Use soft labels (true/false). If true, set num_classes = 1; otherwise, set num_classes = 2')
+    parser.add_argument('--soft_pos', type=float, default=0.8, help='Positive class value for soft labels')
+    parser.add_argument('--soft_neg', type=float, default=0.0, help='Negative class value for soft labels')
+    parser.add_argument('--threshold', type=float, default=0.49, help='Prediction threshold when using soft labels')
 
     # Data paths
     parser.add_argument('--csv_path', default='train_expanded.csv', help='Path to CSV with metadata')
@@ -72,6 +79,10 @@ def main():
         'k_folds': args.k_folds,
         'target_col': args.target_col,
         'output_dir': args.output_dir,
+        'soft_label': args.soft_label,
+        'soft_pos': args.soft_pos,
+        'soft_neg': args.soft_neg,
+        'threshold': args.threshold,
     }
 
     csv_path = args.csv_path
