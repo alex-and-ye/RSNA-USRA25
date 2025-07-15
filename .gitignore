@@ -5,3 +5,5 @@ myenv/
 processed_data/
 __pycache__/
 plots/
+.local/
+manifest-1616439774456/

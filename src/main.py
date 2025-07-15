@@ -35,28 +35,29 @@ def main():
 
     # Model and training hyperparameters
     parser.add_argument('--model_name', default='efficientnet_b0', help="Model:'vit' or 'efficientnet_b0' or 'resnet50' or 'densenet121' or 'convnext_tiny'")
-    parser.add_argument('--num_classes', type=int, default=2, help='Number of output classes')
+    parser.add_argument('--num_classes', type=int, default=1, help='Number of output classes')
+    parser.add_argument('--default_metric', default='balanced_accuracy', help="'balanced_accuracy' (original) or 'pF1' or 'macroF1' or 'recall' or 'precision'")
     parser.add_argument('--pretrained', type=lambda x: str(x).lower() in ['true', '1', 'yes'], default=True,
                         help='Use pretrained weights (true/false)')
     parser.add_argument('--patched', type=lambda x: str(x).lower() in ['true', '1', 'yes'], default=True,
                         help='Train on patch-based dataset (true/false)')
-    parser.add_argument('--batch_size', type=int, default=32)
-    parser.add_argument('--learning_rate', type=float, default=1e-4)
-    parser.add_argument('--weight_decay', type=float, default=1e-4)
+    parser.add_argument('--batch_size', type=int, default=1024)
+    parser.add_argument('--learning_rate', type=float, default=1.6e-3)
+    parser.add_argument('--weight_decay', type=float, default=1.6e-3)
     parser.add_argument('--epochs', type=int, default=40)
     parser.add_argument('--patience', type=int, default=40,
                         help='Early stopping patience')
-    parser.add_argument('--num_workers', type=int, default=4)
+    parser.add_argument('--num_workers', type=int, default=8)
     parser.add_argument('--k_folds', type=int, default=5)
     parser.add_argument('--target_col', default='cancer')
-    parser.add_argument('--output_dir', default='outputs/outputs_with_patch')
+    parser.add_argument('--output_dir', default='outputs/test_run_smooth_label')
 
     # NEW soft label hyperparameters
     parser.add_argument('--soft_label', type=lambda x: str(x).lower() in ['true', '1', 'yes'], default=False,
                         help='Use soft labels (true/false). If true, set num_classes = 1; otherwise, set num_classes = 2')
-    parser.add_argument('--soft_pos', type=float, default=0.8, help='Positive class value for soft labels')
+    parser.add_argument('--soft_pos', type=float, default=0.9, help='Positive class value for soft labels')
     parser.add_argument('--soft_neg', type=float, default=0.0, help='Negative class value for soft labels')
-    parser.add_argument('--threshold', type=float, default=0.49, help='Prediction threshold when using soft labels')
+    parser.add_argument('--threshold', type=float, default=0.5, help='Prediction threshold when using soft labels')
 
     # Data paths
     parser.add_argument('--csv_path', default='train_expanded.csv', help='Path to CSV with metadata')
@@ -68,6 +69,7 @@ def main():
     config = {
         'model_name': args.model_name,
         'num_classes': args.num_classes,
+        'default_metric': args.default_metric,
         'pretrained': args.pretrained,
         'patched': args.patched,
         'batch_size': args.batch_size,

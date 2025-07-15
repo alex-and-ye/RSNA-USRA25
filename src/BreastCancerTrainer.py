@@ -96,7 +96,7 @@ class BreastCancerTrainer:
         ch.setFormatter(formatter)
 
         # File handler
-        fh = logging.FileHandler(f'{self.config['output_dir']}/training_log.txt', mode='a')  # append to file
+        fh = logging.FileHandler(f"{self.config['output_dir']}/training_log.txt", mode='a')  # append to file
         fh.setLevel(logging.INFO)
         fh.setFormatter(formatter)
 
