@@ -25,78 +25,67 @@
 
 from BreastCancerTrainer import BreastCancerTrainer
 import sys
-import argparse
+
+# import pandas as pd
+# from sklearn.model_selection import train_test_split
 
 def main():
     """Main function to run training."""
-    parser = argparse.ArgumentParser(
-        description="Train the BreastCancer model with configurable hyperparameters and paths."
-    )
-
-    # Model and training hyperparameters
-    parser.add_argument('--model_name', default='efficientnet_b0', help="Model:'vit' or 'efficientnet_b0' or 'resnet50' or 'densenet121' or 'convnext_tiny'")
-    parser.add_argument('--num_classes', type=int, default=1, help='Number of output classes')
-    parser.add_argument('--default_metric', default='balanced_accuracy', help="'balanced_accuracy' (original) or 'pF1' or 'macroF1' or 'recall' or 'precision'")
-    parser.add_argument('--pretrained', type=lambda x: str(x).lower() in ['true', '1', 'yes'], default=True,
-                        help='Use pretrained weights (true/false)')
-    parser.add_argument('--patched', type=lambda x: str(x).lower() in ['true', '1', 'yes'], default=True,
-                        help='Train on patch-based dataset (true/false)')
-    parser.add_argument('--batch_size', type=int, default=1024)
-    parser.add_argument('--learning_rate', type=float, default=1.6e-3)
-    parser.add_argument('--weight_decay', type=float, default=1.6e-3)
-    parser.add_argument('--epochs', type=int, default=40)
-    parser.add_argument('--patience', type=int, default=40,
-                        help='Early stopping patience')
-    parser.add_argument('--num_workers', type=int, default=8)
-    parser.add_argument('--k_folds', type=int, default=5)
-    parser.add_argument('--target_col', default='cancer')
-    parser.add_argument('--output_dir', default='outputs/test_run_smooth_label')
-
-    # NEW soft label hyperparameters
-    parser.add_argument('--soft_label', type=lambda x: str(x).lower() in ['true', '1', 'yes'], default=False,
-                        help='Use soft labels (true/false). If true, set num_classes = 1; otherwise, set num_classes = 2')
-    parser.add_argument('--soft_pos', type=float, default=0.9, help='Positive class value for soft labels')
-    parser.add_argument('--soft_neg', type=float, default=0.0, help='Negative class value for soft labels')
-    parser.add_argument('--threshold', type=float, default=0.5, help='Prediction threshold when using soft labels')
-
-    # Data paths
-    parser.add_argument('--csv_path', default='train_expanded.csv', help='Path to CSV with metadata')
-    parser.add_argument('--data_root', default='processed_data', help='Root directory with processed data')
-
-    args = parser.parse_args()
-
-    # Configuration dictionary expected by BreastCancerTrainer
+    # Configuration
     config = {
-        'model_name': args.model_name,
-        'num_classes': args.num_classes,
-        'default_metric': args.default_metric,
-        'pretrained': args.pretrained,
-        'patched': args.patched,
-        'batch_size': args.batch_size,
-        'learning_rate': args.learning_rate,
-        'weight_decay': args.weight_decay,
-        'epochs': args.epochs,
-        'patience': args.patience,
-        'num_workers': args.num_workers,
-        'k_folds': args.k_folds,
-        'target_col': args.target_col,
-        'output_dir': args.output_dir,
-        'soft_label': args.soft_label,
-        'soft_pos': args.soft_pos,
-        'soft_neg': args.soft_neg,
-        'threshold': args.threshold,
+        'model_name': 'efficientnet_b0',  # or 'vit'  # or 'efficientnet_b0' or 'resnet50' or 'densenet121' or 'convnext_tiny'
+        'num_classes': 1,
+        'default_metric': 'pF1',          # 'balanced_accuracy' (original) or 'pF1' or 'macroF1' or 'recall' or 'precision'
+        'pretrained': True,
+        'patched': True,
+        'class_weight': False,       # if want to add more weight to positive class (will significantly increase recall and decrease precision)
+        'soft_label': False,         # will use BCE loss, and sigmoid. MUST SET num_classes = 1. If set false, MUST SET num_classes = 2
+        'soft_pos': 0.9,            # for soft_label. Ignore if not use soft_label
+        'soft_neg': 0.0,            # for soft_label. Ignore if not use soft_label
+        'threshold': 0.4,           # for soft_label and focal_loss. Ignore if not use soft_label. To increase Precision, Raise the threshold. To increase Recall, Lower the threshold
+        'focal_loss': True,         # if True must set soft_label False and num_classes = 1
+        'batch_size': 512,          # can be 1024 for H100
+        'learning_rate': 1.6e-3,              # set to 1e-4 for small batch_size (linear relationship with batch size)
+        'weight_decay': 1.6e-3,               # # set to 1e-4 for small batch_size
+        'warmup_start_lr_factor': 0.01,         # Start at 1% of target LR
+        'epochs': 60,
+        'warmup_epochs': 5,                     # set to 0 for small batch_size (32)
+        'patience': 55,
+        'num_workers': 6,           # --cpus-per-task=6
+        'k_folds': 5,
+        'target_col': 'cancer',
+        'output_dir': '../outputs'
     }
-
-    csv_path = args.csv_path
-    data_root = args.data_root
+    
+    # Paths (adjust these to your data)
+    csv_path = '../../train_expanded.csv'  # Your CSV file with scan_id, patient_id, cancer columns
+    data_root = '../../processed_data'      # Root directory containing patient folders with .npy files
     
     # Create trainer
     trainer = BreastCancerTrainer(config)
     
     # Run K-fold cross validation
-    fold_results = trainer.train_with_kfold(csv_path, data_root, k_folds=args.k_folds)
+    fold_results = trainer.train_with_kfold(csv_path, data_root, k_folds=5)
     
     print("Training completed successfully!")
+
+    """ to test the final_test_evaluation
+
+    # Load data
+    # df = pd.read_csv(csv_path)
+    
+    # # Split into train/test first
+    # train_df, test_df = train_test_split(
+    #     df, 
+    #     test_size=0.05, 
+    #     stratify=df['cancer'],
+    #     random_state=42
+    # )
+
+    # # Final evaluation on test set
+    # trainer._final_test_evaluation(test_df, data_root)
+
+    """
 
 
 if __name__ == "__main__":
