@@ -7,3 +7,6 @@ __pycache__/
 plots/
 .local/
 manifest-1616439774456/
+CMMD/
+external_PNG_512/
+processed_external_data/
