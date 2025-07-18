@@ -58,6 +58,9 @@ class BreastCancerTrainer:
             self.patch_producer = PatchProducer()
             self.patch_producer.to(self.device)
 
+        # determine whether to include metadata depending on patch usage
+        self.include_metadata = True if self.patch_producer else False
+
         # if config['soft_label']:
         
         # Initialize transforms
@@ -264,14 +267,16 @@ class BreastCancerTrainer:
             csv_path=os.path.join(self.config.get('output_dir', 'outputs'), 'train_split.csv'),
             data_root=data_root,
             transform=self.train_transform,
-            target_col=self.config.get('target_col', 'cancer')
+            target_col=self.config.get('target_col', 'cancer'),
+            include_metadata=self.include_metadata
         )
         
         test_dataset = BreastCancerDataset(
             csv_path=os.path.join(self.config.get('output_dir', 'outputs'), 'test_split.csv'),
             data_root=data_root,
             transform=self.val_transform,
-            target_col=self.config.get('target_col', 'cancer')
+            target_col=self.config.get('target_col', 'cancer'),
+            include_metadata=False # Test dataset does not need metadata for inference
         )
         
         # Create data loaders
@@ -528,7 +533,7 @@ class BreastCancerTrainer:
                 data_root_main,
                 self.train_transform,
                 target_col=self.config.get('target_col', 'cancer'),
-                include_metadata=True,
+                include_metadata=self.include_metadata,
                 data_root_external=data_root_external
             )
             fold_val_dataset = BreastCancerDataset(
@@ -536,7 +541,7 @@ class BreastCancerTrainer:
                 data_root_main,
                 self.val_transform,
                 target_col=self.config.get('target_col', 'cancer'),
-                include_metadata=True,
+                include_metadata=self.include_metadata,
                 data_root_external=data_root_external
             )
             
@@ -685,13 +690,13 @@ class BreastCancerTrainer:
             else:
                 patience_counter += 1
                 
-            # Add these debug statements IMMEDIATELY before your self.logger.info block
-            # print("--- DEBUGGING METRICS TYPES ---")
-            # for key, value in train_metrics.items():
-            #     print(f"Train Metric '{key}': Type={type(value)}, Value={value}")
-            # for key, value in val_metrics.items():
-            #     print(f"Val Metric '{key}': Type={type(value)}, Value={value}")
-            # print("-------------------------------")
+                # Add these debug statements IMMEDIATELY before your self.logger.info block
+                # print("--- DEBUGGING METRICS TYPES ---")
+                # for key, value in train_metrics.items():
+                #     print(f"Train Metric '{key}': Type={type(value)}, Value={value}")
+                # for key, value in val_metrics.items():
+                #     print(f"Val Metric '{key}': Type={type(value)}, Value={value}")
+                # print("-------------------------------")
                         
             # Log progress
             self.logger.info(
