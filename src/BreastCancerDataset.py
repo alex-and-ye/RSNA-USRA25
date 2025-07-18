@@ -14,7 +14,8 @@ class BreastCancerDataset(Dataset):
                  data_root: str, 
                  transform: Optional[A.Compose] = None,
                  target_col: str = 'cancer',
-                 include_metadata: bool = True):
+                 include_metadata: bool = True,
+                 data_root_external: Optional[str] = None):
         """
         Initialize the dataset.
         
@@ -25,7 +26,8 @@ class BreastCancerDataset(Dataset):
             target_col: Name of target column in CSV
         """
         self.df = pd.read_csv(csv_path)
-        self.data_root = data_root
+        self.data_root_main = data_root
+        self.data_root_external = data_root_external if data_root_external else data_root
         self.transform = transform
         self.target_col = target_col
         self.include_metadata = include_metadata
@@ -48,7 +50,9 @@ class BreastCancerDataset(Dataset):
     
     def _get_file_path(self, patient_id: str, scan_id: str) -> str:
         """Get full file path for a scan."""
-        return os.path.join(self.data_root, str(patient_id), f"{scan_id}.npy")
+        # Choose root depending on ID format: external IDs start with 'D'
+        root = self.data_root_external if str(patient_id).startswith('D') else self.data_root_main
+        return os.path.join(root, str(patient_id), f"{scan_id}.npy")
     
     def __len__(self) -> int:
         return len(self.df)

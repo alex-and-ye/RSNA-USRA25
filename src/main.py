@@ -58,13 +58,14 @@ def main():
     
     # Paths (adjust these to your data)
     csv_path = 'train_expanded.csv'  # Your CSV file with scan_id, patient_id, cancer columns
-    data_root = 'processed_data'      # Root directory containing patient folders with .npy files
+    data_root_main = 'processed_data'
+    data_root_external = 'processed_external_data'
     
     # Create trainer
     trainer = BreastCancerTrainer(config)
     
     # Run K-fold cross validation
-    fold_results = trainer.train_with_kfold(csv_path, data_root, k_folds=5)
+    fold_results = trainer.train_with_kfold(csv_path, data_root_main, data_root_external, k_folds=5)
     
     print("Training completed successfully!")
 
@@ -82,7 +83,7 @@ def main():
     )
 
     # Final evaluation on test set
-    trainer._final_test_evaluation(test_df, data_root)
+    trainer._final_test_evaluation(test_df, data_root_main)
 
 
 if __name__ == "__main__":

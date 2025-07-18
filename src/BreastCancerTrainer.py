@@ -444,7 +444,7 @@ class BreastCancerTrainer:
         
         return avg_loss, metrics
     
-    def train_with_kfold(self, csv_path: str, data_root: str, k_folds: int = 5) -> Dict[str, List[float]]:
+    def train_with_kfold(self, csv_path: str, data_root_main: str, data_root_external: Optional[str]=None, k_folds: int = 5) -> Dict[str, List[float]]:
         """
         Train model using K-fold cross validation.
         
@@ -523,8 +523,22 @@ class BreastCancerTrainer:
             fold_val_df.to_csv(fold_val_path, index=False)
             
             # Create datasets and loaders
-            fold_train_dataset = BreastCancerDataset(fold_train_path, data_root, self.train_transform)
-            fold_val_dataset = BreastCancerDataset(fold_val_path, data_root, self.val_transform)
+            fold_train_dataset = BreastCancerDataset(
+                fold_train_path,
+                data_root_main,
+                self.train_transform,
+                target_col=self.config.get('target_col', 'cancer'),
+                include_metadata=True,
+                data_root_external=data_root_external
+            )
+            fold_val_dataset = BreastCancerDataset(
+                fold_val_path,
+                data_root_main,
+                self.val_transform,
+                target_col=self.config.get('target_col', 'cancer'),
+                include_metadata=True,
+                data_root_external=data_root_external
+            )
             
             fold_train_loader = DataLoader(
                 fold_train_dataset, 
@@ -564,7 +578,7 @@ class BreastCancerTrainer:
         self._print_fold_results(fold_results)
         
         # Final evaluation on test set
-        self._final_test_evaluation(test_df, data_root)
+        self._final_test_evaluation(test_df, data_root_main)
         
         return fold_results
     
