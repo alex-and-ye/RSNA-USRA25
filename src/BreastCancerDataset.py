@@ -13,7 +13,8 @@ class BreastCancerDataset(Dataset):
                  csv_path: str, 
                  data_root: str, 
                  transform: Optional[A.Compose] = None,
-                 target_col: str = 'cancer'):
+                 target_col: str = 'cancer',
+                 include_metadata: bool = True):
         """
         Initialize the dataset.
         
@@ -27,6 +28,7 @@ class BreastCancerDataset(Dataset):
         self.data_root = data_root
         self.transform = transform
         self.target_col = target_col
+        self.include_metadata = include_metadata
         
         # Validate data paths
         self._validate_data_paths()
@@ -54,7 +56,7 @@ class BreastCancerDataset(Dataset):
     # get metadata for the corresponding idx
     def _get_metadata(self, row):
         exclude_cols = ['patient_id', 'image_id', 'cancer', 'biopsy', 'invasive', 'difficult_negative_case', 'BIRADS', 'density']       # they also excluded implant
-        row = row.drop(exclude_cols).astype(float)
+        row = row.drop(exclude_cols, errors='ignore').astype(float)
         return torch.tensor(row.values, dtype=torch.float32)
     
     def __getitem__(self, idx: int) -> Tuple[torch.Tensor, int, Dict]:
@@ -101,7 +103,10 @@ class BreastCancerDataset(Dataset):
             target = 0
         
         # needed to modify for patching
-        metadata = self._get_metadata(self.df.loc[idx])
+        if self.include_metadata:
+            metadata = self._get_metadata(self.df.loc[idx])
+        else:
+            metadata = torch.zeros(1)  # placeholder; indicates no metadata/patching
         # metadata = {
         #     'scan_id': scan_id,
         #     'patient_id': patient_id,

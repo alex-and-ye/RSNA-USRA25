@@ -328,7 +328,7 @@ class BreastCancerTrainer:
             optimizer.zero_grad()
             
             # patch modify
-            if self.patch_producer:
+            if self.patch_producer and metadata.ndim == 2 and metadata.size(1) == 22:
                 patch = self.patch_producer(metadata)
                 images[:, :, :16, 208:] = patch
 
@@ -400,7 +400,7 @@ class BreastCancerTrainer:
                 images, targets, metadata = images.to(self.device), targets.to(self.device), metadata.to(self.device)
 
                 # patch modify
-                if self.patch_producer:
+                if self.patch_producer and metadata.ndim == 2 and metadata.size(1) == 22:
                     patch = self.patch_producer(metadata)
                     images[:, :, :16, 208:] = patch
 
@@ -456,19 +456,35 @@ class BreastCancerTrainer:
         Returns:
             Dictionary with metrics for each fold
         """
-        # Load data
-        df = pd.read_csv(csv_path)
+        # Load primary data
+        df_main = pd.read_csv(csv_path)
+
+        use_external = self.config.get('use_external_data', False)
+        external_csv_path = self.config.get('external_csv_path') if use_external else None
+        if use_external:
+            if external_csv_path is None or not os.path.exists(external_csv_path):
+                raise FileNotFoundError(
+                    f"External dataset requested but path '{external_csv_path}' does not exist."
+                )
+            df_external = pd.read_csv(external_csv_path)
+            self.logger.info(f"Loaded external dataset with {len(df_external)} samples from {external_csv_path}")
+        else:
+            df_external = None
         
-        # Split into train/test first
-        train_df, test_df = train_test_split(
-            df, 
+        train_df_main, test_df = train_test_split(
+            df_main, 
             test_size=0.05, 
-            stratify=df[self.config.get('target_col', 'cancer')],
+            stratify=df_main[self.config.get('target_col', 'cancer')],
             random_state=42
         )
+
+        if use_external and df_external is not None:
+            train_df = pd.concat([train_df_main, df_external], ignore_index=True)
+        else:
+            train_df = train_df_main
         
         # K-fold cross validation on training data
-        # kfold = KFold(n_splits=k_folds, shuffle=True, random_state=42)
+        # Perform stratified KFold on the combined training set
         kfold = StratifiedKFold(n_splits=k_folds, shuffle=True, random_state=42)
 
         # fold_results['fold'].append(fold + 1)
@@ -896,7 +912,7 @@ class BreastCancerTrainer:
                 images, targets, metadata = images.to(self.device), targets.to(self.device), metadata.to(self.device)
 
                 # patch modify
-                if self.patch_producer:
+                if self.patch_producer and metadata.ndim == 2 and metadata.size(1) == 22:
                     patch = self.patch_producer(metadata)
                     images[:, :, :16, 208:] = patch
 
