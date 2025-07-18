@@ -21,9 +21,8 @@
 
 from BreastCancerTrainer import BreastCancerTrainer
 import sys
-
-# import pandas as pd
-# from sklearn.model_selection import train_test_split
+import pandas as pd
+from sklearn.model_selection import train_test_split
 
 def main():
     """Main function to run training."""
@@ -55,7 +54,7 @@ def main():
     }
 
     if config['use_external_data']:
-        config['external_csv_path'] = 'train_expanded.csv'
+        config['external_csv_path'] = 'external_expanded.csv'
     
     # Paths (adjust these to your data)
     csv_path = 'train_expanded.csv'  # Your CSV file with scan_id, patient_id, cancer columns
