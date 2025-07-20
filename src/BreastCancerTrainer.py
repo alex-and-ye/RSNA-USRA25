@@ -352,7 +352,7 @@ class BreastCancerTrainer:
             optimizer.step()
 
             # Print LR for monitoring (optional)
-            if global_step % 100 == 0: # Print every 100 steps
+            if global_step % 400 == 0: # Print every 100 steps
                 self.logger.info(f"LR MONITOR: Epoch: {epoch}, Step: {global_step}, LR: {optimizer.param_groups[0]['lr']:.6f}, Loss: {loss.item():.4f}")
             
             total_loss += loss.item()
@@ -478,7 +478,7 @@ class BreastCancerTrainer:
         
         train_df_main, test_df = train_test_split(
             df_main, 
-            test_size=0.05, 
+            test_size=0.1, 
             stratify=df_main[self.config.get('target_col', 'cancer')],
             random_state=42
         )
@@ -687,6 +687,7 @@ class BreastCancerTrainer:
                     f'best_model_fold_{fold}.pth'
                 )
                 torch.save(self.model.state_dict(), model_path)
+                self.logger.info(f'Epoch {epoch} Fold {fold}')
             else:
                 patience_counter += 1
                 

@@ -35,7 +35,7 @@ pip install --target=/data/ugrad/yermakoa/Alex-PNG/myenv/lib python_package_name
 export PYTHONPATH=/data/ugrad/yermakoa/Alex-PNG/myenv/lib:$PYTHONPATH
 
 <!-- if opened through the classic terminal (not needed if using the Remote SSH VSCode extension-->
-ulimit -u 4096
+ulimit -f unlimited
 export OPENBLAS_NUM_THREADS=1
 export OMP_NUM_THREADS=1
 export MKL_NUM_THREADS=1

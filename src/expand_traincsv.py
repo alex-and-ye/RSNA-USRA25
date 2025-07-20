@@ -103,7 +103,10 @@ def preprocess_external_dataset():
     data_root = 'processed_external_data'  # folder containing patient subfolders
 
     expanded_rows = []
-    for _, meta_row in df_meta.iterrows():
+    # Drop duplicate patient IDs to ensure each patient is processed once
+    df_meta_unique = df_meta.drop_duplicates(subset='ID1')
+
+    for _, meta_row in df_meta_unique.iterrows():
         patient_id = meta_row['ID1']
         patient_folder = os.path.join(data_root, str(patient_id))
         if not os.path.isdir(patient_folder):
