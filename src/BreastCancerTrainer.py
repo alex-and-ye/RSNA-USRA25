@@ -815,7 +815,7 @@ class BreastCancerTrainer:
         self.logger.info(f"Balanced Accuracy at optimal threshold: {optimal_bal_acc:.4f}")
         
         # Final evaluation on test set
-        self._final_test_evaluation(test_df, data_root, optimal_threshold)
+        self._final_test_evaluation(test_df, data_root, optimal_threshold, data_root_external)
         
         return fold_results
     
@@ -1184,18 +1184,37 @@ class BreastCancerTrainer:
     #     self.logger.info(f"Results saved to {results_path}")
 
     # ensemble all 5 models
-    def _final_test_evaluation(self, test_df: pd.DataFrame, data_root: str, optimal_threshold: float):
+    def _final_test_evaluation(self, test_df: pd.DataFrame, data_root: str, optimal_threshold: float, data_root_external: Optional[str] = None):
         """Evaluate on final test set using ensemble of all fold models."""
         self.logger.info("\nFinal Test Set Evaluation")
         self.logger.info("-" * 30)
         
-        # Save test split
-        test_path = os.path.join(self.config.get('output_dir', 'outputs'), 'final_test_split.csv')
-        test_df.to_csv(test_path, index=False)
+        # ------------------------------------------------------------------
+        # Build combined evaluation dataframe (internal test + external data)
+        # ------------------------------------------------------------------
+        combined_test_df = test_df.copy()
+
+        # Attempt to append external evaluation data if a path is provided
+        external_csv_path = self.config.get('external_csv_path')
+        if external_csv_path and os.path.exists(external_csv_path):
+            try:
+                external_df = pd.read_csv(external_csv_path)
+                self.logger.info(
+                    f"Loaded external evaluation dataset with {len(external_df)} samples from {external_csv_path}"
+                )
+                combined_test_df = pd.concat([combined_test_df, external_df], ignore_index=True)
+            except Exception as e:
+                self.logger.warning(
+                    f"Failed to load external evaluation dataset from {external_csv_path}: {e}"
+                )
+
+        # Save combined evaluation split
+        test_path = os.path.join(self.config.get('output_dir', 'outputs'), 'final_test_combined_split.csv')
+        combined_test_df.to_csv(test_path, index=False)
         
         # Create test dataset
         # test_dataset = BreastCancerDataset(test_path, data_root, self.val_transform)
-        test_dataset = BreastCancerDataset(csv_path=test_path, data_root=data_root, transform=self.val_transform, target_col=self.config.get('target_col', 'cancer'), include_metadata=self.include_metadata, data_root_external=None)
+        test_dataset = BreastCancerDataset(csv_path=test_path, data_root=data_root, transform=self.val_transform, target_col=self.config.get('target_col', 'cancer'), include_metadata=self.include_metadata, data_root_external=data_root_external)
 
         test_loader = DataLoader(
             test_dataset, 
