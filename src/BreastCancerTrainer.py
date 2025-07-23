@@ -122,8 +122,14 @@ class BreastCancerTrainer:
         ch.setLevel(logging.INFO)
         ch.setFormatter(formatter)
 
+        # Ensure the output directory exists before creating the file handler
+        os.makedirs(self.config.get('output_dir', 'outputs'), exist_ok=True)
+
         # File handler
-        fh = logging.FileHandler(f"{self.config['output_dir']}/training_log.txt", mode='a')  # append to file
+        fh = logging.FileHandler(
+            os.path.join(self.config['output_dir'], 'training_log.txt'),
+            mode='a'
+        )  # append to file
         fh.setLevel(logging.INFO)
         fh.setFormatter(formatter)
 
