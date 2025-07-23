@@ -5,6 +5,14 @@ import pandas as pd
 import numpy as np
 import os
 import albumentations as A
+import warnings
+from pandas.errors import DtypeWarning
+
+# Suppress mixed-type Dtype warnings that arise when Pandas encounters
+# columns with heterogeneous data types (e.g., numeric values mixed with
+# empty strings). These warnings can safely be ignored for this
+# application because we explicitly cast the fields we care about.
+warnings.filterwarnings("ignore", category=DtypeWarning)
 
 class BreastCancerDataset(Dataset):
     """Dataset class for breast cancer detection from mammogram scans."""
@@ -25,7 +33,17 @@ class BreastCancerDataset(Dataset):
             transform: Albumentations transform pipeline
             target_col: Name of target column in CSV
         """
-        self.df = pd.read_csv(csv_path)
+        # Read CSV with explicit dtypes for key identifier columns to avoid
+        # mixed-type warnings. `low_memory=False` ensures pandas processes the
+        # file in a single pass, further reducing the chance of dtype issues.
+        self.df = pd.read_csv(
+            csv_path,
+            dtype={
+                'patient_id': str,
+                'image_id': str
+            },
+            low_memory=False
+        )
         self.data_root_main = data_root
         self.data_root_external = data_root_external if data_root_external else data_root
         self.transform = transform
@@ -39,7 +57,7 @@ class BreastCancerDataset(Dataset):
         """Validate that data files exist."""
         missing_files = []
         for idx, row in self.df.iterrows():
-            file_path = self._get_file_path(row['patient_id'], row['image_id'])
+            file_path = self._get_file_path(str(row['patient_id']), str(row['image_id']))
             if not os.path.exists(file_path):
                 missing_files.append(file_path)
         
@@ -63,7 +81,7 @@ class BreastCancerDataset(Dataset):
         row = row.drop(exclude_cols, errors='ignore').astype(float)
         return torch.tensor(row.values, dtype=torch.float32)
     
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, int, Dict]:
+    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, int, torch.Tensor]:
         """
         Get a single item from the dataset.
         
