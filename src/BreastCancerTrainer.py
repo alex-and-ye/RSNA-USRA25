@@ -545,7 +545,43 @@ class BreastCancerTrainer:
         )
 
         if use_external and df_external is not None:
-            train_df = pd.concat([train_df_main, df_external], ignore_index=True)
+            # Apply domain-aware sampling to balance datasets
+            external_ratio = self.config.get('external_data_ratio', 0.2)
+            
+            # Calculate target size for external data
+            main_size = len(train_df_main)
+            target_external_size = int(main_size * external_ratio)
+            
+            if target_external_size < len(df_external):
+                # Sample external data to maintain class balance
+                external_pos = df_external[df_external[self.config.get('target_col', 'cancer')] == 1]
+                external_neg = df_external[df_external[self.config.get('target_col', 'cancer')] == 0]
+                
+                # Sample to maintain reasonable balance (aim for ~10-20% positive)
+                pos_sample_size = min(int(target_external_size * 0.15), len(external_pos))
+                neg_sample_size = target_external_size - pos_sample_size
+                neg_sample_size = min(neg_sample_size, len(external_neg))
+                
+                sampled_pos = external_pos.sample(n=pos_sample_size, random_state=42) if pos_sample_size > 0 else pd.DataFrame()
+                sampled_neg = external_neg.sample(n=neg_sample_size, random_state=42) if neg_sample_size > 0 else pd.DataFrame()
+                
+                df_external_sampled = pd.concat([sampled_pos, sampled_neg], ignore_index=True)
+                self.logger.info(f"Sampled external dataset: {len(df_external_sampled)} samples ({pos_sample_size} positive, {neg_sample_size} negative)")
+            else:
+                df_external_sampled = df_external
+                self.logger.info(f"Using full external dataset: {len(df_external_sampled)} samples")
+            
+            train_df = pd.concat([train_df_main, df_external_sampled], ignore_index=True)
+            
+            # Log dataset statistics
+            main_pos_rate = train_df_main[self.config.get('target_col', 'cancer')].mean()
+            external_pos_rate = df_external_sampled[self.config.get('target_col', 'cancer')].mean()
+            combined_pos_rate = train_df[self.config.get('target_col', 'cancer')].mean()
+            
+            self.logger.info(f"Dataset statistics:")
+            self.logger.info(f"  Main training: {len(train_df_main)} samples, {main_pos_rate:.3f} positive rate")
+            self.logger.info(f"  External: {len(df_external_sampled)} samples, {external_pos_rate:.3f} positive rate")
+            self.logger.info(f"  Combined: {len(train_df)} samples, {combined_pos_rate:.3f} positive rate")
         else:
             train_df = train_df_main
         

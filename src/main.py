@@ -55,7 +55,8 @@ def main():
         'k_folds': 5,
         'target_col': 'cancer',
         'output_dir': 'outputs/densenet121',
-        'use_external_data': False
+        'use_external_data': False,
+        'external_data_ratio': 0.2
     }
 
     if config['use_external_data']:
