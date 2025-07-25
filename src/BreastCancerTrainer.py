@@ -1371,6 +1371,11 @@ class BreastCancerTrainer:
             k: (v.item() if isinstance(v, np.generic) else float(v))
             for k, v in test_metrics.items()
         }
+
+        # --- Save predicted probabilities to the combined evaluation CSV ---
+        combined_test_df['predicted_prob'] = [float(p) for p in all_probs]
+        combined_test_df.to_csv(test_path, index=False)
+        self.logger.info(f"Updated {test_path} with predicted probabilities.")
         
         self.logger.info(f"Test Loss: {test_loss:.4f}")
         self.logger.info(f"Test Accuracy: {test_metrics['accuracy']:.4f}")
