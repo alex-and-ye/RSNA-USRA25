@@ -1,4 +1,4 @@
-# import torch
+import torch
 import torchvision
 import torch.nn as nn
 
@@ -45,12 +45,17 @@ class ModelFactory:
 
         # Small, detail-preserving, fast, Used in many medical image papers
         elif model_name == 'densenet121':
+            model = torchvision.models.densenet121(weights=None)
             if pretrained:
-                model = torchvision.models.densenet121(weights='IMAGENET1K_V1')
-            else:
-                model = torchvision.models.densenet121(weights=None)
+                sd = torch.load('weights/DenseNet121.pt', map_location='cpu')
+                # strip prefix
+                new_sd = {}
+                for k, v in sd.items():
+                    nk = k.replace('backbone.0.', '') if k.startswith('backbone.0.') else k
+                    new_sd[nk] = v
+                model.load_state_dict(new_sd, strict=False)
             model.classifier = nn.Linear(model.classifier.in_features, num_classes)
-        
+
         # 	Modern, robust, good generalizer, Stronger than ResNet in many tasks
         elif model_name == 'convnext_tiny':
             if pretrained:
