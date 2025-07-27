@@ -26,8 +26,8 @@
 from BreastCancerTrainer import BreastCancerTrainer
 import sys
 
-# import pandas as pd
-# from sklearn.model_selection import train_test_split
+import pandas as pd
+from sklearn.model_selection import train_test_split
 
 def main():
     """Main function to run training."""
@@ -54,7 +54,7 @@ def main():
         'num_workers': 12,           # --cpus-per-task=6
         'k_folds': 5,
         'target_col': 'cancer',
-        'output_dir': 'outputs',
+        'output_dir': 'outputs/testWithExternalData',
         'use_external_data': True
     }
 
@@ -66,31 +66,31 @@ def main():
     data_root = 'processed_data'      # Root directory containing patient folders with .npy files
     data_root_external = 'processed_external_data'
     
-    # Create trainer
+    # # Create trainer
     trainer = BreastCancerTrainer(config)
     
-    # Run K-fold cross validation
-    fold_results = trainer.train_with_kfold(csv_path, data_root, data_root_external, k_folds=5, resume=False)       # set resume=True if use checkpoint
+    # # Run K-fold cross validation
+    # fold_results = trainer.train_with_kfold(csv_path, data_root, data_root_external, k_folds=5, resume=False)       # set resume=True if use checkpoint
     
-    print("Training completed successfully!")
+    # print("Training completed successfully!")
 
-    """ to test the final_test_evaluation
+    # to test the final_test_evaluation
 
     # Load data
-    # df = pd.read_csv(csv_path)
+    df = pd.read_csv(csv_path)
     
-    # # Split into train/test first
-    # train_df, test_df = train_test_split(
-    #     df, 
-    #     test_size=0.05, 
-    #     stratify=df['cancer'],
-    #     random_state=42
-    # )
+    # Split into train/test first
+    train_df, test_df = train_test_split(
+        df, 
+        test_size=0.05, 
+        stratify=df['cancer'],
+        random_state=42
+    )
 
-    # # Final evaluation on test set
-    # trainer._final_test_evaluation(test_df, data_root)
+    # # Final evaluation on test set (combined internal + external datasets)
+    trainer._final_test_evaluation(test_df, data_root, config['threshold'], data_root_external)
 
-    """
+    # """
 
 
 if __name__ == "__main__":
