@@ -51,10 +51,10 @@ def main():
         'epochs': 60,
         'warmup_epochs': 5,                     # set to 0 for small batch_size (32)
         'patience': 55,
-        'num_workers': 14,           # --cpus-per-task  
+        'num_workers': 16,           # --cpus-per-task  
         'k_folds': 5,
         'target_col': 'cancer',
-        'output_dir': 'outputs/densenet121',
+        'output_dir': 'outputs/densenet121_WithCustomWeights',
         'use_external_data': False,
         'external_data_ratio': 0.2
     }

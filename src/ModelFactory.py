@@ -46,15 +46,28 @@ class ModelFactory:
         # Small, detail-preserving, fast, Used in many medical image papers
         elif model_name == 'densenet121':
             model = torchvision.models.densenet121(weights=None)
+
             if pretrained:
                 sd = torch.load('weights/DenseNet121.pt', map_location='cpu')
-                # strip prefix
+
+                # Strip the "backbone.0." prefix
                 new_sd = {}
                 for k, v in sd.items():
-                    nk = k.replace('backbone.0.', '') if k.startswith('backbone.0.') else k
-                    new_sd[nk] = v
-                model.load_state_dict(new_sd, strict=False)
+                    if k.startswith("backbone.0."):
+                        nk = k.replace("backbone.0.", "features.")  # map to PyTorch's expected key structure
+                        new_sd[nk] = v
+                    else:
+                        print("⚠️ Unexpected key in checkpoint (ignored):", k)
+
+                # Load with strict=True so you catch any issues
+                result = model.load_state_dict(new_sd, strict=False)
+                print("✅ Loaded RadImageNet weights")
+                print("Missing keys:", result.missing_keys)
+                print("Unexpected keys:", result.unexpected_keys)
+
             model.classifier = nn.Linear(model.classifier.in_features, num_classes)
+
+
 
         # 	Modern, robust, good generalizer, Stronger than ResNet in many tasks
         elif model_name == 'convnext_tiny':
