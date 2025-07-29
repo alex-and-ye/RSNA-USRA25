@@ -166,7 +166,7 @@ class BreastCancerTrainer:
     # from https://www.kaggle.com/competitions/rsna-breast-cancer-detection/discussion/392449
     def _get_train_transforms(self) -> A.Compose:
         """Get training transforms."""
-        return A.Compose([
+        return A.Compose([  # type: ignore
                 A.Compose([
                 # crop, tweak from A.RandomSizedCrop()
                 CustomRandomSizedCropNoResize(scale=(0.8, 1.0), ratio=(0.6, 0.9), p=0.4),       # Original was scale=(0.5, 1.0),  ratio=(0.5, 0.8)
@@ -243,7 +243,7 @@ class BreastCancerTrainer:
                     fill=0,  # Changed from fill_value
                     fill_mask=None,  # Changed from mask_fill_value
                     p=0.25
-                ),
+                )
             ], p=0.9),
             # ADD THESE MISSING LINES:
             A.Resize(224, 224),
@@ -254,7 +254,7 @@ class BreastCancerTrainer:
     # no need to change ?
     def _get_val_transforms(self) -> A.Compose:
         """Get validation transforms."""
-        return A.Compose([
+        return A.Compose([  # type: ignore
             A.Resize(256, 256),
             A.CenterCrop(224, 224),
             A.Normalize(mean=[0.5, 0.5, 0.5], std=[0.5, 0.5, 0.5]),
@@ -287,8 +287,8 @@ class BreastCancerTrainer:
         
         # Save splits for reproducibility
         os.makedirs(self.config.get('output_dir', 'outputs'), exist_ok=True)
-        train_df.to_csv(os.path.join(self.config.get('output_dir', 'outputs'), 'train_split.csv'), index=False)
-        test_df.to_csv(os.path.join(self.config.get('output_dir', 'outputs'), 'test_split.csv'), index=False)
+        train_df.to_csv(os.path.join(self.config.get('output_dir', 'outputs'), 'train_split.csv'), index=False)  # type: ignore
+        test_df.to_csv(os.path.join(self.config.get('output_dir', 'outputs'), 'test_split.csv'), index=False)  # type: ignore
         
         # Create datasets
         train_dataset = BreastCancerDataset(
@@ -591,17 +591,19 @@ class BreastCancerTrainer:
         self.logger.debug(f"Laterality distribution: {dict(laterality_counts)}")
         
         # Group by patient and laterality (left/right breast)
-        breast_groups = results_df.groupby(['patient_id', 'laterality'])
+        breast_groups = results_df.groupby(['patient_id', 'laterality'])  # type: ignore
         
         breast_predictions = []
         breast_targets = []
         breast_probabilities = []
         skipped_breasts = 0
+        inconsistent_labels_count = 0
         
-        for (patient_id, laterality), group in breast_groups:
+        for (patient_id, laterality), group in breast_groups:  # type: ignore
             # Skip unknown laterality
             if laterality == 'unknown':
-                self.logger.warning(f"Skipping patient {patient_id} with unknown laterality")
+                if skipped_breasts < 5:  # Only log first few cases
+                    self.logger.warning(f"Skipping patient {patient_id} with unknown laterality")
                 skipped_breasts += 1
                 continue
                 
@@ -611,57 +613,50 @@ class BreastCancerTrainer:
             preds = group['prediction'].tolist()
             labels = group['target'].tolist()
             
-            # Handle cases where we don't have exactly 2 views
-            if len(group) == 1:
-                # Only one view available, use it directly
-                breast_target = labels[0]
-                breast_prob = probs[0]
-                breast_pred = preds[0]
-                self.logger.debug(f"Patient {patient_id} {laterality} breast has 1 view: {views[0]}")
-            elif len(group) == 2:
-                # Standard case: Usually CC and MLO views
-                # Check that all ground truth labels are the same for this breast
-                if len(set(labels)) > 1:
-                    self.logger.warning(f"Inconsistent labels for patient {patient_id} {laterality} breast: {labels}")
-                
-                breast_target = labels[0]  # Should be same for both views
-                
-                # Max strategy: use maximum probability
-                breast_prob = max(probs)
-                
-                # Determine prediction based on max probability and threshold
-                threshold = self.config.get('breast_threshold', self.config.get('threshold', 0.5))
-                breast_pred = 1 if breast_prob >= threshold else 0
-                
-                self.logger.debug(f"Patient {patient_id} {laterality} breast has 2 views: {views}, max_prob={breast_prob:.3f}")
+            # Handle inconsistent labels gracefully
+            unique_labels = set(labels)
+            if len(unique_labels) > 1:
+                inconsistent_labels_count += 1
+                # Use majority vote for target, or max if tied
+                breast_target = max(unique_labels, key=labels.count)
+                # Only log first few inconsistent cases for debugging
+                if inconsistent_labels_count <= 3:
+                    self.logger.debug(f"Patient {patient_id} {laterality} breast has inconsistent labels {list(unique_labels)}, using majority: {breast_target}")
             else:
-                # More than 2 views - take max of all
-                self.logger.debug(f"Patient {patient_id} {laterality} breast has {len(group)} views: {views}, using max strategy")
-                
-                if len(set(labels)) > 1:
-                    self.logger.warning(f"Inconsistent labels for patient {patient_id} {laterality} breast: {labels}")
-                
-                breast_target = max(set(labels), key=labels.count)  # Most common label
-                breast_prob = max(probs)
-                
-                threshold = self.config.get('breast_threshold', self.config.get('threshold', 0.5))
-                breast_pred = 1 if breast_prob >= threshold else 0
+                breast_target = labels[0]
+            
+            # Apply max strategy for probability regardless of number of views
+            breast_prob = max(probs)
+            threshold = self.config.get('breast_threshold', self.config.get('threshold', 0.5))
+            breast_pred = 1 if breast_prob >= threshold else 0
+            
+            # Log view information only for debugging (less verbose)
+            if len(group) == 1:
+                pass  # Don't log single view cases
+            elif len(group) >= 3:
+                # Only log cases with 3+ views as they are more unusual
+                self.logger.debug(f"Patient {patient_id} {laterality} breast has {len(group)} views: {set(views)}")
+            # Don't log standard 2-view cases to reduce verbosity
             
             breast_predictions.append(breast_pred)
             breast_probabilities.append(breast_prob)
             breast_targets.append(breast_target)
         
+        # Summary logging
         if skipped_breasts > 0:
             self.logger.info(f"Skipped {skipped_breasts} breasts due to unknown laterality")
         
+        if inconsistent_labels_count > 0:
+            self.logger.info(f"Found {inconsistent_labels_count} breasts with inconsistent labels (using majority vote)")
+        
         self.logger.info(f"Grouped {len(results_df)} scans into {len(breast_predictions)} breasts")
         
-        # Log some examples for debugging
+        # Log dataset characteristics (only first time or when significantly different)
         if len(breast_predictions) > 0:
-            unique_views = set(results_df['view'].tolist())
-            unique_lateralities = set(results_df['laterality'].tolist())
-            self.logger.info(f"Available views: {sorted(unique_views)}")
-            self.logger.info(f"Available lateralities: {sorted(unique_lateralities)}")
+            unique_views = sorted(set(results_df['view'].tolist()))
+            unique_lateralities = sorted(set(results_df['laterality'].tolist()))
+            self.logger.info(f"Available views: {unique_views}")
+            self.logger.info(f"Available lateralities: {unique_lateralities}")
         
         return {
             'predictions': breast_predictions,
@@ -731,7 +726,7 @@ class BreastCancerTrainer:
                 df_external_sampled = df_external
                 self.logger.info(f"Using full external dataset: {len(df_external_sampled)} samples")
             
-            train_df = pd.concat([train_df_main, df_external_sampled], ignore_index=True)
+            train_df = pd.concat([train_df_main, df_external_sampled], ignore_index=True)  # type: ignore
             
             # Log dataset statistics
             main_pos_rate = train_df_main[self.config.get('target_col', 'cancer')].mean()
@@ -801,6 +796,7 @@ class BreastCancerTrainer:
             current_fold_start_epoch = 0
             fold_true_labels = []
             fold_predicted_probs = []
+            best_val_metrics = {}
 
             if resume and fold_idx < start_fold_idx:
                 # This fold was completed in a previous run. Load its best model and re-evaluate its validation set.
@@ -919,8 +915,8 @@ class BreastCancerTrainer:
             else: # This block handles both fresh runs (resume=False) and new folds after a resume point
                 self.logger.info(f"Starting Fold {fold_idx + 1}/{k_folds}")
                 # For new folds, generate splits as usual
-                fold_train_df = train_df.iloc[train_idx].reset_index(drop=True)
-                fold_val_df = train_df.iloc[val_idx].reset_index(drop=True)
+                fold_train_df = train_df.iloc[train_idx].reset_index(drop=True)  # type: ignore
+                fold_val_df = train_df.iloc[val_idx].reset_index(drop=True)  # type: ignore
                 
                 # Save fold splits (only for new folds, or if not resuming this specific fold)
                 fold_train_path = os.path.join(self.config.get('output_dir', 'outputs'), f'fold_{fold_idx+1}_train.csv')
@@ -1017,7 +1013,7 @@ class BreastCancerTrainer:
         self.logger.info(f"Balanced Accuracy at optimal threshold: {optimal_bal_acc:.4f}")
         
         # Final evaluation on test set
-        self._final_test_evaluation(test_df, data_root, optimal_threshold)
+        self._final_test_evaluation(test_df, data_root, optimal_threshold)  # type: ignore
         
         return fold_results
     
@@ -1109,8 +1105,8 @@ class BreastCancerTrainer:
                 criterion = nn.CrossEntropyLoss()
         
         # Training loop
-        best_val_metrics = None
-        best_val_score = 0
+        best_val_metrics = {}
+        best_val_score = -float('inf')
         patience_counter = 0
         max_patience = self.config.get('patience', 10)
 
@@ -1123,21 +1119,21 @@ class BreastCancerTrainer:
         previous_best_model_path = None # Will store the path of the last saved best model for deletio
 
         # If resuming, find the path of the model saved at max_found_epoch
-        if start_epoch > 0 and resume_model_path:
-            previous_best_model_path = resume_model_path
+        if start_epoch > 0 and resume_model_path:  # type: ignore
+            previous_best_model_path = resume_model_path  # type: ignore
             # Also, load the best_val_score from the CSV for this fold up to max_found_epoch
             csv_file = f"{self.config['output_dir']}/fold_{fold}_metrics.csv"
             if os.path.exists(csv_file):
                 df_metrics = pd.read_csv(csv_file)
                 if not df_metrics.empty:
                     # Find the row corresponding to max_found_epoch + 1 (1-indexed epoch)
-                    best_epoch_row = df_metrics[df_metrics['Epoch'] == max_found_epoch + 1]
+                    best_epoch_row = df_metrics[df_metrics['Epoch'] == max_found_epoch + 1]  # type: ignore
                     if not best_epoch_row.empty:
                         # Assuming default_metric is in val_metrics 
                         # Use the mapping to get the correct CSV column name
                         csv_metric_name = self.METRIC_TO_CSV_COL_MAP.get(self.config['default_metric'], self.config['default_metric'])
                         column_key = f"Val {csv_metric_name}"
-                        best_val_score = best_epoch_row[column_key].iloc[0]
+                        best_val_score = best_epoch_row[column_key].iloc[0]  # type: ignore
                         self.logger.info(f"Loaded best_val_score for Fold {fold} from CSV: {best_val_score:.4f}")
         
         # Epoch loop starts from start_epoch
