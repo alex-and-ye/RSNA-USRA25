@@ -652,11 +652,11 @@ class BreastCancerTrainer:
         self.logger.info(f"Grouped {len(results_df)} scans into {len(breast_predictions)} breasts")
         
         # Log dataset characteristics (only first time or when significantly different)
-        if len(breast_predictions) > 0:
-            unique_views = sorted(set(results_df['view'].tolist()))
-            unique_lateralities = sorted(set(results_df['laterality'].tolist()))
-            self.logger.info(f"Available views: {unique_views}")
-            self.logger.info(f"Available lateralities: {unique_lateralities}")
+        # if len(breast_predictions) > 0:
+        #     unique_views = sorted(set(results_df['view'].tolist()))
+        #     unique_lateralities = sorted(set(results_df['laterality'].tolist()))
+        #     self.logger.info(f"Available views: {unique_views}")
+        #     self.logger.info(f"Available lateralities: {unique_lateralities}")
         
         return {
             'predictions': breast_predictions,
