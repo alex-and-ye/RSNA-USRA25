@@ -159,7 +159,7 @@ class BreastCancerTrainer:
     #             # A.GaussNoise(std_range=(0.2, 0.44), mean_range=(0, 0), p=0.5),
     #             A.GaussNoise(std_range=(0.02, 0.08), mean_range=(0.0, 0.0), p=0.5)
     #         ], p=0.2),
-    #         A.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]), # imagenet stats
+              # A.Normalize(mean=[0.5, 0.5, 0.5], std=[0.5, 0.5, 0.5]),
     #         AP.ToTensorV2()
     #     ])
 
@@ -247,7 +247,7 @@ class BreastCancerTrainer:
             ], p=0.9),
             # ADD THESE MISSING LINES:
             A.Resize(224, 224),
-            A.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+            A.Normalize(mean=[0.5, 0.5, 0.5], std=[0.5, 0.5, 0.5]),
             AP.ToTensorV2()
           ])
 
@@ -257,7 +257,7 @@ class BreastCancerTrainer:
         return A.Compose([
             A.Resize(256, 256),
             A.CenterCrop(224, 224),
-            A.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+            A.Normalize(mean=[0.5, 0.5, 0.5], std=[0.5, 0.5, 0.5]),
             AP.ToTensorV2()
         ])
     
