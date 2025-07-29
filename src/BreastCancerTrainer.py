@@ -429,9 +429,9 @@ class BreastCancerTrainer:
             all_targets.extend(targets.cpu().numpy())
 
             if self.config['soft_label'] or self.config['focal_loss']:
-                all_probs.extend(probs.detach().cpu().numpy())  # probs is already class 1
+                all_probs.extend(probs.detach().cpu().numpy().flatten().tolist())  # probs is already class 1
             else:
-                all_probs.extend(probs[:, 1].detach().cpu().numpy())  # take prob for class 1
+                all_probs.extend(probs[:, 1].detach().cpu().numpy().flatten().tolist())  # take prob for class 1
             
             # Update progress bar
             pbar.set_postfix({
@@ -508,9 +508,9 @@ class BreastCancerTrainer:
                 all_targets.extend(targets.cpu().numpy())
 
                 if self.config['soft_label']or self.config['focal_loss']:
-                    all_probs.extend(probs.detach().cpu().numpy())  # probs is already class 1
+                    all_probs.extend(probs.detach().cpu().numpy().flatten().tolist())  # probs is already class 1
                 else:
-                    all_probs.extend(probs[:, 1].detach().cpu().numpy())  # take prob for class 1
+                    all_probs.extend(probs[:, 1].detach().cpu().numpy().flatten().tolist())  # take prob for class 1
                 
                 # Update progress bar
                 pbar.set_postfix({
@@ -1502,9 +1502,9 @@ class BreastCancerTrainer:
                 all_targets.extend(targets.cpu().numpy())
 
                 if self.config['soft_label'] or self.config['focal_loss']:
-                    all_probs.extend(probs.detach().cpu().numpy())  # probs is already class 1
+                    all_probs.extend(probs.detach().cpu().numpy().flatten().tolist())  # probs is already class 1
                 else:
-                    all_probs.extend(probs[:, 1].cpu().numpy())  # take prob for class 1
+                    all_probs.extend(probs[:, 1].cpu().numpy().flatten().tolist())  # take prob for class 1
                 
                 pbar.set_postfix({
                     'loss': f'{loss.item():.4f}',
