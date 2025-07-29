@@ -440,7 +440,21 @@ class BreastCancerTrainer:
             })
         
         avg_loss = total_loss / len(train_loader)
-        metrics = MetricsCalculator.calculate_metrics(all_targets, all_preds, all_probs)
+        
+        # Calculate breast-level metrics using max strategy
+        breast_data = self.group_predictions_by_breast(
+            train_loader.dataset.df,  # type: ignore  # BreastCancerDataset has df attribute
+            all_preds,
+            all_probs, 
+            all_targets
+        )
+        
+        # Calculate metrics on breast-level data
+        metrics = MetricsCalculator.calculate_metrics(
+            breast_data['targets'],
+            breast_data['predictions'], 
+            breast_data['probabilities']
+        )
         
         return avg_loss, metrics
     
@@ -505,10 +519,156 @@ class BreastCancerTrainer:
                 })
         
         avg_loss = total_loss / len(val_loader)
-        metrics = MetricsCalculator.calculate_metrics(all_targets, all_preds, all_probs)
         
-        return avg_loss, metrics, all_targets, all_probs
+        # Calculate breast-level metrics using max strategy
+        breast_data = self.group_predictions_by_breast(
+            val_loader.dataset.df,  # type: ignore  # BreastCancerDataset has df attribute
+            all_preds,
+            all_probs, 
+            all_targets
+        )
+        
+        # Calculate metrics on breast-level data
+        metrics = MetricsCalculator.calculate_metrics(
+            breast_data['targets'],
+            breast_data['predictions'], 
+            breast_data['probabilities']
+        )
+        
+        # Return breast-level data for threshold tuning
+        return avg_loss, metrics, breast_data['targets'], breast_data['probabilities']
     
+    def group_predictions_by_breast(self, df: pd.DataFrame, predictions: List[int], 
+                                  probabilities: List[float], targets: List[int]) -> Dict[str, List]:
+        """
+        Group scan-level predictions into breast-level predictions using max strategy.
+        Handles one-hot encoded view and laterality columns.
+        
+        Args:
+            df: DataFrame with patient_id, image_id, one-hot encoded view_* and laterality_* columns
+            predictions: List of scan-level predictions (0/1)
+            probabilities: List of scan-level probabilities
+            targets: List of scan-level ground truth labels
+        
+        Returns:
+            breast_level_data: Dict with breast-level predictions and targets
+        """
+        # Create results DataFrame
+        results_df = df.copy()
+        results_df['prediction'] = predictions
+        results_df['probability'] = probabilities
+        results_df['target'] = targets
+        
+        # Convert one-hot encoded columns back to categorical for grouping
+        view_columns = [col for col in df.columns if col.startswith('view_')]
+        laterality_columns = [col for col in df.columns if col.startswith('laterality_')]
+        
+        if not view_columns:
+            raise ValueError("No view_* columns found in dataset. Expected one-hot encoded view columns.")
+        if not laterality_columns:
+            raise ValueError("No laterality_* columns found in dataset. Expected one-hot encoded laterality columns.")
+        
+        # Extract view and laterality from one-hot encoding
+        def get_view(row):
+            for col in view_columns:
+                if row[col] == 1:
+                    return col.replace('view_', '')  # Remove 'view_' prefix
+            return 'unknown'
+        
+        def get_laterality(row):
+            for col in laterality_columns:
+                if row[col] == 1:
+                    return col.replace('laterality_', '')  # Remove 'laterality_' prefix
+            return 'unknown'
+        
+        results_df['view'] = results_df.apply(get_view, axis=1)
+        results_df['laterality'] = results_df.apply(get_laterality, axis=1)
+        
+        # Log view and laterality distribution for debugging
+        view_counts = results_df['view'].value_counts()
+        laterality_counts = results_df['laterality'].value_counts()
+        self.logger.debug(f"View distribution: {dict(view_counts)}")
+        self.logger.debug(f"Laterality distribution: {dict(laterality_counts)}")
+        
+        # Group by patient and laterality (left/right breast)
+        breast_groups = results_df.groupby(['patient_id', 'laterality'])
+        
+        breast_predictions = []
+        breast_targets = []
+        breast_probabilities = []
+        skipped_breasts = 0
+        
+        for (patient_id, laterality), group in breast_groups:
+            # Skip unknown laterality
+            if laterality == 'unknown':
+                self.logger.warning(f"Skipping patient {patient_id} with unknown laterality")
+                skipped_breasts += 1
+                continue
+                
+            # Get views for this breast
+            views = group['view'].tolist()
+            probs = group['probability'].tolist()
+            preds = group['prediction'].tolist()
+            labels = group['target'].tolist()
+            
+            # Handle cases where we don't have exactly 2 views
+            if len(group) == 1:
+                # Only one view available, use it directly
+                breast_target = labels[0]
+                breast_prob = probs[0]
+                breast_pred = preds[0]
+                self.logger.debug(f"Patient {patient_id} {laterality} breast has 1 view: {views[0]}")
+            elif len(group) == 2:
+                # Standard case: Usually CC and MLO views
+                # Check that all ground truth labels are the same for this breast
+                if len(set(labels)) > 1:
+                    self.logger.warning(f"Inconsistent labels for patient {patient_id} {laterality} breast: {labels}")
+                
+                breast_target = labels[0]  # Should be same for both views
+                
+                # Max strategy: use maximum probability
+                breast_prob = max(probs)
+                
+                # Determine prediction based on max probability and threshold
+                threshold = self.config.get('breast_threshold', self.config.get('threshold', 0.5))
+                breast_pred = 1 if breast_prob >= threshold else 0
+                
+                self.logger.debug(f"Patient {patient_id} {laterality} breast has 2 views: {views}, max_prob={breast_prob:.3f}")
+            else:
+                # More than 2 views - take max of all
+                self.logger.debug(f"Patient {patient_id} {laterality} breast has {len(group)} views: {views}, using max strategy")
+                
+                if len(set(labels)) > 1:
+                    self.logger.warning(f"Inconsistent labels for patient {patient_id} {laterality} breast: {labels}")
+                
+                breast_target = max(set(labels), key=labels.count)  # Most common label
+                breast_prob = max(probs)
+                
+                threshold = self.config.get('breast_threshold', self.config.get('threshold', 0.5))
+                breast_pred = 1 if breast_prob >= threshold else 0
+            
+            breast_predictions.append(breast_pred)
+            breast_probabilities.append(breast_prob)
+            breast_targets.append(breast_target)
+        
+        if skipped_breasts > 0:
+            self.logger.info(f"Skipped {skipped_breasts} breasts due to unknown laterality")
+        
+        self.logger.info(f"Grouped {len(results_df)} scans into {len(breast_predictions)} breasts")
+        
+        # Log some examples for debugging
+        if len(breast_predictions) > 0:
+            unique_views = set(results_df['view'].tolist())
+            unique_lateralities = set(results_df['laterality'].tolist())
+            self.logger.info(f"Available views: {sorted(unique_views)}")
+            self.logger.info(f"Available lateralities: {sorted(unique_lateralities)}")
+        
+        return {
+            'predictions': breast_predictions,
+            'probabilities': breast_probabilities,
+            'targets': breast_targets
+        }
+
     def train_with_kfold(self, csv_path: str, data_root: str, data_root_external: Optional[str]=None, k_folds: int = 5, resume: bool = False) -> Dict[str, List[float]]:
         """
         Train model using K-fold cross validation.
@@ -1352,7 +1512,21 @@ class BreastCancerTrainer:
                 })
         
         test_loss = total_loss / len(test_loader)
-        test_metrics = MetricsCalculator.calculate_metrics(all_targets, all_preds, all_probs)
+        
+        # Calculate breast-level metrics using max strategy
+        breast_data = self.group_predictions_by_breast(
+            test_loader.dataset.df,  # type: ignore  # BreastCancerDataset has df attribute
+            all_preds,
+            all_probs, 
+            all_targets
+        )
+        
+        # Calculate metrics on breast-level data
+        test_metrics = MetricsCalculator.calculate_metrics(
+            breast_data['targets'],
+            breast_data['predictions'], 
+            breast_data['probabilities']
+        )
 
         # Convert test_metrics to pure Python types
         test_metrics = {
@@ -1368,13 +1542,6 @@ class BreastCancerTrainer:
         self.logger.info(f"Test AUC-ROC: {test_metrics.get('auc_roc', 0.0):.4f}")
         self.logger.info(f"Test Recall: {test_metrics['recall']:.4f}")
         self.logger.info(f"Test Precision: {test_metrics['precision']:.4f}")
-        # self.logger.info(f"Test Accuracy: {float(test_metrics['accuracy']):.4f}")
-        # self.logger.info(f"Test Balanced Accuracy: {float(test_metrics['balanced_accuracy']):.4f}")
-        # self.logger.info(f"Test pF1: {float(test_metrics['pF1']):.4f}")
-        # self.logger.info(f"Test macroF1: {float(test_metrics['macroF1']):.4f}")
-        # self.logger.info(f"Test AUC-ROC: {float(test_metrics.get('auc_roc', 0.0)):.4f}")
-        # self.logger.info(f"Test Recall: {float(test_metrics['recall']):.4f}")
-        # self.logger.info(f"Test Precision: {float(test_metrics['precision']):.4f}")
 
         # Save test results
         results = {

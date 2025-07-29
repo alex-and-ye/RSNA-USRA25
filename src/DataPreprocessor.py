@@ -1,6 +1,6 @@
 # import os
 import numpy as np
-# Removed DICOM dependencies – we now process PNG images located under the project-root `data/` folder
+# Removed DICOM dependencies – we now process PNG and JPG images located under the project-root `data/` folder
 import cv2
 from pathlib import Path
 import logging
@@ -12,14 +12,14 @@ class DataPreprocessor:
     def __init__(self, data_path: str, output_path: str, resize_to: Tuple[int, int] = (512, 512), 
                  crop: bool = True, apply_voilut: bool = True, stretch: bool = True, attach_patch: bool = False):
         """
-        Initialize DataPreprocessor for 512×512 PNG images.
+        Initialize DataPreprocessor for 512×512 PNG and JPG images.
         
         Args:
-            data_path: Path to input PNG files
+            data_path: Path to input PNG/JPG files
             output_path: Path to save processed files (.npy)
             resize_to: Target size as (width, height); default 512×512
             crop: Whether to crop images to remove background
-            apply_voilut: Kept for backward compatibility (no effect for PNG)
+            apply_voilut: Kept for backward compatibility (no effect for PNG/JPG)
             attach_patch: Whether to attach patches (not implemented)
         """
         self.data_path = Path(data_path)
@@ -85,10 +85,10 @@ class DataPreprocessor:
 
     def image_to_array(self, path: Union[str, Path]) -> np.ndarray:
         """
-        Load a PNG image and convert it to a float32 numpy array.
+        Load a PNG or JPG image and convert it to a float32 numpy array.
 
         Args:
-            path: Path to the PNG file
+            path: Path to the PNG or JPG file
 
         Returns:
             Grayscale image as a float32 numpy array
@@ -100,7 +100,7 @@ class DataPreprocessor:
             if arr is None:
                 raise FileNotFoundError(f"Unable to read image: {path}")
 
-            # If the image has 3 channels convert to grayscale (health-care PNGs are usually already single-channel)
+            # If the image has 3 channels convert to grayscale (health-care images are usually already single-channel)
             if arr.ndim == 3:
                 arr = cv2.cvtColor(arr, cv2.COLOR_BGR2GRAY)
 
@@ -262,7 +262,7 @@ class DataPreprocessor:
         binary = arr > intensity_threshold
 
         # Step 2: Label connected regions
-        labeled, num_features = label(binary)
+        labeled, num_features = label(binary)  # type: ignore
 
         if num_features == 0:
             print("No regions found, returning original")
@@ -274,12 +274,19 @@ class DataPreprocessor:
         # Step 4: Pick the largest region by area
         max_area = 0
         best_slice = None
-        for sl in objects:
-            y_slice, x_slice = sl
-            area = (y_slice.stop - y_slice.start) * (x_slice.stop - x_slice.start)
-            if area > max_area:
-                max_area = area
-                best_slice = sl
+        if objects:  # Check if objects is not None or empty
+            for sl in objects:
+                if sl is not None:  # Check if slice is not None
+                    y_slice, x_slice = sl
+                    area = (y_slice.stop - y_slice.start) * (x_slice.stop - x_slice.start)
+                    if area > max_area:
+                        max_area = area
+                        best_slice = sl
+
+        # If no valid slice found, return original
+        if best_slice is None:
+            print("No valid regions found, returning original")
+            return arr
 
         # Step 5: Apply padding
         y_slice, x_slice = best_slice
@@ -352,7 +359,7 @@ class DataPreprocessor:
 
         # comment out the following line if you want to use the default h value
         std = np.std(arr_uint16)
-        h = np.clip(std / 100, 4.0, 10.0)
+        h = float(np.clip(std / 100, 4.0, 10.0))  # Explicitly convert to float
         
         denoised = cv2.fastNlMeansDenoising(
             src=arr_uint16,
@@ -501,18 +508,23 @@ class DataPreprocessor:
             self.logger.error(f"Failed to process {file_path}: {str(e)}")
             return None
 
-    def process_images(self):
+    def process_images(self, file_extension: str = "png"):
         """
-        Process **PNG** images (512×512 target) found inside `self.data_path`.
+        Process PNG or JPG images (512×512 target) found inside `self.data_path`.
         The directory can contain nested patient folders. Processed numpy arrays
         are stored in the mirrored structure under `self.output_path`.
+        
+        Args:
+            file_extension: File extension to process ("png" or "jpg")
         """
-        self.logger.info("Starting PNG preprocessing…")
+        self.logger.info(f"Starting {file_extension.upper()} preprocessing…")
         
         processed_count = 0
         failed_count = 0
 
-        for file_path in self.data_path.rglob('*.png'):
+        # Use the specified file extension
+        pattern = f'*.{file_extension.lower()}'
+        for file_path in self.data_path.rglob(pattern):
             arr = self.process_single_dcm(file_path)
             
             if arr is not None:
@@ -532,16 +544,28 @@ class DataPreprocessor:
 
         self.logger.info(f"Processing complete. Processed: {processed_count}, Failed: {failed_count}")
 
-    # Back-compatibility alias (older code may call `process_dcm`)
-    process_dcm = process_images
+    def process_png_images(self):
+        """Process PNG images - convenience method."""
+        return self.process_images("png")
+    
+    def process_jpg_images(self):
+        """Process JPG images - convenience method."""
+        return self.process_images("jpg")
 
-    def get_statistics(self) -> dict:
+    # Back-compatibility aliases
+    process_dcm = process_png_images  # For backward compatibility
+    
+    def get_statistics(self, file_extension: str = "png") -> dict:
         """
-        Gather simple statistics about the PNG dataset.
+        Gather simple statistics about the PNG or JPG dataset.
+        
+        Args:
+            file_extension: File extension to analyze ("png" or "jpg")
         """
-        png_files = list(self.data_path.rglob('*.png'))
+        pattern = f'*.{file_extension.lower()}'
+        image_files = list(self.data_path.rglob(pattern))
         return {
-            'total_png_files': len(png_files),
+            f'total_{file_extension}_files': len(image_files),
             'data_path': str(self.data_path),
             'output_path': str(self.output_path),
             'resize_to': self.resize_to,

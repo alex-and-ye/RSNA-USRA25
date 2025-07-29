@@ -10,5 +10,6 @@ manifest-1616439774456/
 CMMD/
 external_PNG_512/
 processed_external_data/
-CESM_external/
+weights/
+CESM-external/
 processed_CESM-external/
