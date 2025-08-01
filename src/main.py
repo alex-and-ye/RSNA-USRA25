@@ -33,7 +33,7 @@ def main():
     """Main function to run training."""
     # Configuration
     config = {
-        'model_name': 'densenet121',  # or 'vit'  # or 'efficientnet_b0' or 'resnet50' or 'densenet121' or 'convnext_tiny'
+        'model_name': 'efficientnet_b0',  # or 'vit'  # or 'efficientnet_b0' or 'resnet50' or 'densenet121' or 'convnext_tiny'
         'num_classes': 1,
         'default_metric': 'pF1', # ['balanced_accuracy', 'pF1'],# 'balanced_accuracy' (original) or 'pF1' or 'macroF1' or 'recall' or 'precision'
         'pretrained': True,
@@ -54,18 +54,18 @@ def main():
         'num_workers': 16,           # --cpus-per-task  
         'k_folds': 5,
         'target_col': 'cancer',
-        'output_dir': 'outputs/densenet121_WithCustomWeights',
-        'use_external_data': False,
-        'external_data_ratio': 0.2
+        'output_dir': 'outputs/CESM_external',
+        'use_external_data': True,
+        'external_data_ratio': 10000    # use any large value if you want to use all external data
     }
 
     if config['use_external_data']:
-        config['external_csv_path'] = 'external_expanded.csv'
+        config['external_csv_path'] = 'DM_expanded.csv'
     
     # Paths (adjust these to your data)
     csv_path = 'train_expanded.csv'  # Your CSV file with scan_id, patient_id, cancer columns
     data_root = 'processed_data'      # Root directory containing patient folders with .npy files
-    data_root_external = 'processed_external_data'
+    data_root_external = 'processed_CESM-external'
     
     # Create trainer
     trainer = BreastCancerTrainer(config)

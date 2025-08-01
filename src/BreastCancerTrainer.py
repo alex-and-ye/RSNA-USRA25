@@ -514,16 +514,28 @@ class BreastCancerTrainer:
         Train model using K-fold cross validation.
         
         Args:
-            csv_path: Path to CSV file
-            data_root: Root directory for data
+            csv_path: Path to main dataset CSV file
+            data_root: Root directory for main dataset .npy files (nested structure: patient_id/image_id.npy)
+            data_root_external: Root directory for external dataset .npy files (flat structure: image_id.npy)
+                              Set to "processed_CESM-external" when using the DM external dataset
             k_folds: Number of folds for cross validation
+            resume: Whether to resume training from saved checkpoints
             
         Returns:
             Dictionary with metrics for each fold
+            
+        Note:
+            External dataset is only used for training/validation. Final testing uses only the main dataset.
         """
         # Load data
         df_main = pd.read_csv(csv_path)
 
+        # External dataset integration
+        # To use the preprocessed DM external dataset, set the following in your config:
+        # use_external_data: True
+        # external_csv_path: "DM_expanded.csv"  # Path to preprocessed external CSV
+        # external_data_ratio: 0.2  # Ratio of external to main data (optional, default 0.2)
+        # And ensure data_root_external points to "processed_CESM-external" when calling train_with_kfold()
         use_external = self.config.get('use_external_data', False)
         external_csv_path = self.config.get('external_csv_path') if use_external else None
         if use_external:
