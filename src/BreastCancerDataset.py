@@ -68,22 +68,30 @@ class BreastCancerDataset(Dataset):
     
     def _get_file_path(self, patient_id: str, scan_id: str) -> str:
         """Get full file path for a scan."""
-        # Check if this is external data (external image_ids typically start with 'P' and contain 'DM')
-        # or we can check if this data comes from external dataset
-        is_external = self._is_external_data(patient_id, scan_id)
+        # Check if this is DDM/CESM data based on naming pattern
+        is_ddm_data = self._is_ddm_data(patient_id, scan_id)
         
-        if is_external and self.data_root_external != self.data_root_main:
-            # External data: files are directly in the external folder with image_id as filename
-            return os.path.join(self.data_root_external, f"{scan_id}.npy")
+        if is_ddm_data:
+            # DDM data: files are directly in the folder with image_id as filename
+            # Use external root if different from main root, otherwise use main root
+            if self.data_root_external != self.data_root_main:
+                return os.path.join(self.data_root_external, f"{scan_id}.npy")
+            else:
+                return os.path.join(self.data_root_main, f"{scan_id}.npy")
         else:
-            # Main data: nested structure patient_id/image_id.npy
+            # RSNA main data: nested structure patient_id/image_id.npy
             return os.path.join(self.data_root_main, str(patient_id), f"{scan_id}.npy")
     
-    def _is_external_data(self, patient_id: str, scan_id: str) -> bool:
-        """Check if this is external data based on naming pattern."""
-        # External data from DM dataset has image_ids like 'P1_L_DM_MLO', 'P2_R_DM_CC', etc.
+    def _is_ddm_data(self, patient_id: str, scan_id: str) -> bool:
+        """Check if this is DDM/CESM data based on naming pattern."""
+        # DDM data has image_ids like 'P1_L_DM_MLO', 'P2_R_DM_CC', etc.
         scan_id_str = str(scan_id)
         return ('_DM_' in scan_id_str and scan_id_str.startswith('P')) or str(patient_id).startswith('D')
+    
+    # Keep the old method name for backward compatibility
+    def _is_external_data(self, patient_id: str, scan_id: str) -> bool:
+        """Deprecated: Use _is_ddm_data instead."""
+        return self._is_ddm_data(patient_id, scan_id)
     
     def __len__(self) -> int:
         return len(self.df)

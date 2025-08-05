@@ -31,41 +31,41 @@ import sys
 
 def main():
     """Main function to run training."""
-    # Configuration
+    # Configuration for DDM-CESM ONLY training (1003 samples, 33% positive rate)
     config = {
-        'model_name': 'efficientnet_b0',  # or 'vit'  # or 'efficientnet_b0' or 'resnet50' or 'densenet121' or 'convnext_tiny'
+        'model_name': 'efficientnet_b0',  # Good choice for small dataset
         'num_classes': 1,
-        'default_metric': 'pF1', # ['balanced_accuracy', 'pF1'],# 'balanced_accuracy' (original) or 'pF1' or 'macroF1' or 'recall' or 'precision'
-        'pretrained': True,
+        'default_metric': 'pF1',     # Good for imbalanced data
+        'pretrained': True,          # Essential for small dataset
         'patched': False,
-        'class_weight': False,       # if want to add more weight to positive class (will significantly increase recall and decrease precision)
-        'soft_label': False,         # will use BCE loss, and sigmoid. MUST SET num_classes = 1. If set false, MUST SET num_classes = 2
-        'soft_pos': 0.9,            # for soft_label. Ignore if not use soft_label
-        'soft_neg': 0.0,            # for soft_label. Ignore if not use soft_label
-        'threshold': 0.3424,           # for soft_label and focal_loss. Ignore if not use soft_label. To increase Precision, Raise the threshold. To increase Recall, Lower the threshold
-        'focal_loss': True,         # if True must set soft_label False and num_classes = 1
-        'batch_size': 128,          # can be 1024 for H100
-        'learning_rate': 4e-4,              # set to 1e-4 for small batch_size (linear relationship with batch size)
-        'weight_decay': 4e-4,               # # set to 1e-4 for small batch_size
-        'warmup_start_lr_factor': 0.01,         # Start at 1% of target LR
-        'epochs': 60,
-        'warmup_epochs': 5,                     # set to 0 for small batch_size (32)
-        'patience': 55,
-        'num_workers': 16,           # --cpus-per-task  
-        'k_folds': 5,
+        'class_weight': False,       # Using focal loss instead
+        'soft_label': False,         # Using focal loss instead
+        'soft_pos': 0.9,            
+        'soft_neg': 0.0,            
+        'threshold': 0.3,            # Start with 0.3, will be tuned automatically
+        'focal_loss': True,          # Excellent for 33% positive rate
+        'batch_size': 16,            # Smaller batch for small dataset
+        'learning_rate': 5e-5,       # Conservative for small dataset
+        'weight_decay': 1e-4,        
+        'warmup_start_lr_factor': 0.01,
+        'epochs': 150,               # More epochs for small dataset
+        'warmup_epochs': 0,          # No warmup for small batch
+        'patience': 30,              # Increased patience
+        'num_workers': 4,            
+        'k_folds': 4,                # Reduced to 4 for more training data per fold
         'target_col': 'cancer',
-        'output_dir': 'outputs/CESM_external',
-        'use_external_data': True,
-        'external_data_ratio': 10000    # use any large value if you want to use all external data
+        'output_dir': 'outputs/DDM_CESM_only',
+        'use_external_data': False,  # NOT using external - we ARE the external dataset
+        'external_data_ratio': 0     # Not used
     }
 
     if config['use_external_data']:
         config['external_csv_path'] = 'DM_expanded.csv'
     
-    # Paths (adjust these to your data)
-    csv_path = 'train_expanded.csv'  # Your CSV file with scan_id, patient_id, cancer columns
-    data_root = 'processed_data'      # Root directory containing patient folders with .npy files
-    data_root_external = 'processed_CESM-external'
+    # Paths for DDM-CESM ONLY training
+    csv_path = 'DM_expanded.csv'      # Use the external dataset as main dataset
+    data_root = 'processed_CESM-external'  # Point to external .npy files (flat structure)
+    data_root_external = None         # Not used for DDM-CESM only training
     
     # Create trainer
     trainer = BreastCancerTrainer(config)
