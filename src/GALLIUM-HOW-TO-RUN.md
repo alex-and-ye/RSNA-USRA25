@@ -5,6 +5,8 @@ cd src
 
 source myenv/bin/activate
 
+python src/main.py
+
 python technique_3/train_model.py \
     --model vit \
     --epochs 40 \
@@ -40,3 +42,19 @@ export OPENBLAS_NUM_THREADS=1
 export OMP_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 <!-- export NUM_WORKERS=0 -->
+
+
+pip install notebook
+
+ssh -L 8888:localhost:8888 yermakoa@gallium-01.cs.umanitoba.ca
+
+tmux new -s jupyter
+
+
+myenv/bin/jupyter notebook --no-browser --port=8888
+
+export JUPYTER_RUNTIME_DIR=/data/ugrad/yermakoa/.local/share/jupyter/runtime
+
+
+
+salloc --gres=gpu:h100:1 --cpus-per-task=12 --mem=90G --time=7:00:00
