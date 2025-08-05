@@ -872,6 +872,590 @@ class BreastCancerTrainer:
         self._final_test_evaluation(test_df, data_root, optimal_threshold)
         
         return fold_results
+
+    def fine_tune_on_main_dataset(self, main_csv_path: str, main_data_root: str, 
+                                 ddm_output_dir: str, k_folds: int = 5) -> Dict[str, List[float]]:
+        """
+        Fine-tune the DDM-trained model on the main RSNA dataset.
+        
+        Args:
+            main_csv_path: Path to main dataset CSV (train_expanded.csv)
+            main_data_root: Root directory for main dataset .npy files
+            ddm_output_dir: Directory where DDM models were saved
+            k_folds: Number of folds for fine-tuning
+            
+        Returns:
+            Dictionary with fine-tuning metrics for each fold
+        """
+        self.logger.info("=" * 60)
+        self.logger.info("STARTING FINE-TUNING ON MAIN RSNA DATASET")
+        self.logger.info("=" * 60)
+        
+        # Create fine-tuning config with adjusted parameters for main dataset
+        finetune_config = self.config.copy()
+        finetune_config.update({
+            'learning_rate': 1e-5,      # Much lower LR for fine-tuning
+            'weight_decay': 1e-5,       # Lower weight decay
+            'batch_size': 32,           # Increase batch size for large dataset
+            'epochs': 20,               # Fewer epochs for fine-tuning
+            'patience': 10,             # Lower patience
+            'warmup_epochs': 2,         # Short warmup
+            'warmup_start_lr_factor': 0.1,  # Higher start factor
+            'class_weight': True,       # Enable class weights for 2% positive rate
+            'focal_loss': True,         # Keep focal loss for imbalanced data
+            'threshold': 0.1,           # Lower threshold for high imbalance
+            'output_dir': finetune_config['output_dir'] + '_finetuned'
+        })
+        
+        # Load main dataset
+        df_main = pd.read_csv(main_csv_path)
+        
+        # Split main dataset: 80% train/val, 20% test
+        train_val_df, test_df = train_test_split(
+            df_main, 
+            test_size=0.2, 
+            stratify=df_main[self.config.get('target_col', 'cancer')],
+            random_state=42
+        )
+        
+        # Log dataset statistics
+        main_pos_rate = df_main[self.config.get('target_col', 'cancer')].mean()
+        train_val_pos_rate = train_val_df[self.config.get('target_col', 'cancer')].mean()
+        test_pos_rate = test_df[self.config.get('target_col', 'cancer')].mean()
+        
+        self.logger.info(f"Main dataset statistics:")
+        self.logger.info(f"  Full dataset: {len(df_main)} samples, {main_pos_rate:.3f} positive rate")
+        self.logger.info(f"  Train/Val: {len(train_val_df)} samples, {train_val_pos_rate:.3f} positive rate")
+        self.logger.info(f"  Test: {len(test_df)} samples, {test_pos_rate:.3f} positive rate")
+        
+        # K-fold cross validation on train/val data
+        kfold = StratifiedKFold(n_splits=k_folds, shuffle=True, random_state=42)
+        
+        fold_results = {
+            'fold': [],
+            'val_accuracy': [],
+            'val_balanced_accuracy': [],
+            'val_pF1': [],
+            'val_macroF1': [],
+            'val_auc_roc': [],
+            'val_recall': [],
+            'val_precision': []
+        }
+        
+        # Create output directory
+        os.makedirs(finetune_config.get('output_dir', 'outputs'), exist_ok=True)
+        
+        # Store results for final threshold tuning
+        all_folds_true_labels = []
+        all_folds_predicted_probs = []
+        
+        for fold_idx, (train_idx, val_idx) in enumerate(kfold.split(train_val_df, train_val_df[self.config['target_col']])):
+            self.logger.info(f"Fine-tuning Fold {fold_idx + 1}/{k_folds}")
+            
+            # Create fold datasets
+            fold_train_df = train_val_df.iloc[train_idx].reset_index(drop=True)
+            fold_val_df = train_val_df.iloc[val_idx].reset_index(drop=True)
+            
+            # Save fold splits
+            fold_train_path = os.path.join(finetune_config['output_dir'], f'finetune_fold_{fold_idx+1}_train.csv')
+            fold_val_path = os.path.join(finetune_config['output_dir'], f'finetune_fold_{fold_idx+1}_val.csv')
+            fold_train_df.to_csv(fold_train_path, index=False)
+            fold_val_df.to_csv(fold_val_path, index=False)
+            
+            # Create datasets (no external data for main dataset)
+            fold_train_dataset = BreastCancerDataset(
+                csv_path=fold_train_path, 
+                data_root=main_data_root, 
+                transform=self.train_transform,
+                target_col=self.config.get('target_col', 'cancer'),
+                include_metadata=self.include_metadata,
+                data_root_external=main_data_root
+            )
+            fold_val_dataset = BreastCancerDataset(
+                csv_path=fold_val_path, 
+                data_root=main_data_root, 
+                transform=self.val_transform,
+                target_col=self.config.get('target_col', 'cancer'),
+                include_metadata=self.include_metadata,
+                data_root_external=main_data_root
+            )
+            
+            fold_train_loader = DataLoader(
+                fold_train_dataset, 
+                batch_size=finetune_config['batch_size'],
+                shuffle=True, 
+                num_workers=self.config.get('num_workers', 4),
+                pin_memory=True if self.device == 'cuda' else False
+            )
+            fold_val_loader = DataLoader(
+                fold_val_dataset, 
+                batch_size=finetune_config['batch_size'],
+                shuffle=False, 
+                num_workers=self.config.get('num_workers', 4),
+                pin_memory=True if self.device == 'cuda' else False
+            )
+            
+            # Load best DDM model for this fold
+            best_ddm_model_path = self._find_best_ddm_model(ddm_output_dir, fold_idx + 1)
+            
+            if best_ddm_model_path:
+                self.logger.info(f"Loading DDM model from: {best_ddm_model_path}")
+                # Recreate model
+                self.model = ModelFactory.create_model(
+                    self.config['model_name'],
+                    num_classes=self.config.get('num_classes', 1),
+                    pretrained=False  # Don't use pretrained weights, use DDM weights
+                )
+                self.model.load_state_dict(torch.load(best_ddm_model_path, map_location=self.device))
+                self.model.to(self.device)
+            else:
+                self.logger.warning(f"No DDM model found for fold {fold_idx + 1}. Using randomly initialized model.")
+                self.model = ModelFactory.create_model(
+                    self.config['model_name'],
+                    num_classes=self.config.get('num_classes', 1),
+                    pretrained=True  # Fall back to pretrained
+                )
+                self.model.to(self.device)
+            
+            # Fine-tune this fold
+            best_val_metrics, fold_true_labels, fold_predicted_probs = self._finetune_fold(
+                fold_train_loader, fold_val_loader, fold_idx + 1, finetune_config
+            )
+            
+            if best_val_metrics is not None:
+                # Store results
+                fold_results['fold'].append(fold_idx + 1)
+                fold_results['val_accuracy'].append(best_val_metrics['accuracy'])
+                fold_results['val_balanced_accuracy'].append(best_val_metrics['balanced_accuracy'])
+                fold_results['val_pF1'].append(best_val_metrics['pF1'])
+                fold_results['val_macroF1'].append(best_val_metrics['macroF1'])
+                fold_results['val_auc_roc'].append(best_val_metrics.get('auc_roc', 0.0))
+                fold_results['val_recall'].append(best_val_metrics['recall'])
+                fold_results['val_precision'].append(best_val_metrics['precision'])
+            
+            # Store true labels and probabilities for threshold tuning
+            all_folds_true_labels.append(fold_true_labels)
+            all_folds_predicted_probs.append(fold_predicted_probs)
+        
+        # Print fine-tuning results
+        self._print_fold_results(fold_results, prefix="Fine-tuning")
+        
+        # Threshold tuning and final evaluation
+        self._final_threshold_tuning_and_test(
+            all_folds_true_labels, all_folds_predicted_probs, 
+            test_df, main_data_root, finetune_config
+        )
+        
+        return fold_results
+    
+    def _find_best_ddm_model(self, ddm_output_dir: str, fold: int) -> str:
+        """Find the best DDM model for a specific fold."""
+        import glob
+        search_pattern = os.path.join(ddm_output_dir, f'best_model_fold_{fold}_epoch_*.pth')
+        found_models = glob.glob(search_pattern)
+        
+        if found_models:
+            # Return the first found model (should be only one due to deletion logic)
+            return found_models[0]
+        return None
+    
+    def _finetune_fold(self, train_loader: DataLoader, val_loader: DataLoader, 
+                      fold: int, finetune_config: Dict) -> Tuple[Dict[str, float], List[int], List[float]]:
+        """Fine-tune a single fold on main dataset."""
+        
+        # Combine model and patch_producer parameters
+        params = list(self.model.parameters())
+        if self.patch_producer:
+            params += list(self.patch_producer.parameters())
+        
+        # Setup optimizer with fine-tuning parameters
+        optimizer = optim.AdamW(
+            params,
+            lr=finetune_config['learning_rate'],
+            weight_decay=finetune_config['weight_decay']
+        )
+        
+        scheduler = optim.lr_scheduler.ReduceLROnPlateau(
+            optimizer, 
+            mode='max', 
+            factor=0.5, 
+            patience=3,  # More aggressive for fine-tuning
+            verbose=True
+        )
+        
+        # Setup loss function with class weights for highly imbalanced data
+        if finetune_config.get('class_weight', False):
+            targets = [label for _, label, _ in train_loader.dataset]
+            class_weights = compute_class_weight(
+                class_weight='balanced', 
+                classes=np.array([0, 1]), 
+                y=targets
+            )
+            weight_tensor = torch.tensor(class_weights, dtype=torch.float32).to(self.device)
+            self.logger.info(f"Class weights: {class_weights}")
+            
+            if finetune_config.get('focal_loss', False):
+                # Use weighted focal loss
+                criterion = FocalLoss(alpha=class_weights[1]/(class_weights[0]+class_weights[1]), gamma=2)
+            else:
+                criterion = nn.CrossEntropyLoss(weight=weight_tensor)
+        else:
+            if finetune_config.get('focal_loss', False):
+                criterion = FocalLoss(alpha=0.98, gamma=2)  # High alpha for 2% positive
+            else:
+                criterion = nn.CrossEntropyLoss()
+        
+        # Fine-tuning loop
+        best_val_metrics = None
+        best_val_score = 0
+        patience_counter = 0
+        max_patience = finetune_config.get('patience', 10)
+        warmup_steps = len(train_loader) * finetune_config['warmup_epochs']
+        
+        best_val_true_labels = []
+        best_val_predicted_probs = []
+        previous_best_model_path = None
+        
+        for epoch in range(finetune_config['epochs']):
+            # Train
+            train_loss, train_metrics = self._finetune_epoch(
+                train_loader, optimizer, criterion, epoch, warmup_steps, finetune_config
+            )
+            
+            # Validate
+            val_loss, val_metrics, current_val_true, current_val_probs = self.validate_epoch(
+                self.model, val_loader, criterion, epoch
+            )
+            
+            # Check for improvement
+            if isinstance(self.config['default_metric'], list):
+                val_score = np.mean([
+                    val_metrics[m] for m in self.config['default_metric'] if m in val_metrics
+                ])
+            else:
+                val_score = val_metrics[self.config['default_metric']]
+            
+            # Update scheduler
+            if epoch >= finetune_config['warmup_epochs']:
+                scheduler.step(val_score)
+            
+            if val_score > best_val_score:
+                best_val_score = val_score
+                best_val_metrics = val_metrics.copy()
+                patience_counter = 0
+                
+                # Delete previous best model
+                if previous_best_model_path and os.path.exists(previous_best_model_path):
+                    try:
+                        os.remove(previous_best_model_path)
+                    except OSError:
+                        pass
+                
+                # Save best fine-tuned model
+                model_path = os.path.join(
+                    finetune_config.get('output_dir', 'outputs'), 
+                    f'finetuned_best_model_fold_{fold}_epoch_{epoch+1}.pth'
+                )
+                torch.save(self.model.state_dict(), model_path)
+                previous_best_model_path = model_path
+                
+                # Store validation data for threshold tuning
+                best_val_true_labels = current_val_true
+                best_val_predicted_probs = current_val_probs
+            else:
+                patience_counter += 1
+            
+            # Log progress
+            self.logger.info(
+                f'Finetune Fold {fold} Epoch {epoch+1}: '
+                f'Train Loss: {train_loss:.4f}, Val Loss: {val_loss:.4f}, '
+                f'Val Acc: {val_metrics["accuracy"]:.4f}, '
+                f'Val Bal Acc: {val_metrics["balanced_accuracy"]:.4f}, '
+                f'Val pF1: {val_metrics["pF1"]:.4f}, '
+                f'Val Recall: {val_metrics["recall"]:.4f}, '
+                f'Val Precision: {val_metrics["precision"]:.4f}'
+            )
+            
+            # Early stopping
+            if patience_counter >= max_patience:
+                self.logger.info(f'Early stopping triggered at epoch {epoch+1}')
+                break
+        
+        return best_val_metrics, best_val_true_labels, best_val_predicted_probs
+    
+    def _finetune_epoch(self, train_loader: DataLoader, optimizer: optim.Optimizer, 
+                       criterion: nn.Module, epoch: int, warmup_steps: int,
+                       finetune_config: Dict) -> Tuple[float, Dict[str, float]]:
+        """Train one epoch during fine-tuning."""
+        self.model.train()
+        if self.patch_producer:
+            self.patch_producer.train()
+        
+        total_loss = 0.0
+        all_preds = []
+        all_targets = []
+        all_probs = []
+        
+        pbar = tqdm(train_loader, desc=f"Finetune Epoch {epoch+1} [Train]")
+        for batch_idx, (images, targets, metadata) in enumerate(pbar):
+            images, targets, metadata = images.to(self.device), targets.to(self.device), metadata.to(self.device)
+            
+            global_step = epoch * len(train_loader) + batch_idx
+            
+            # Warmup
+            if global_step < warmup_steps:
+                warmup_factor = global_step / warmup_steps
+                lr = finetune_config['learning_rate'] * (finetune_config['warmup_start_lr_factor'] + 
+                                                         (1 - finetune_config['warmup_start_lr_factor']) * warmup_factor)
+                for param_group in optimizer.param_groups:
+                    param_group['lr'] = lr
+            
+            optimizer.zero_grad()
+            
+            # Forward pass
+            if self.patch_producer:
+                patch = self.patch_producer(metadata)
+                images[:, :, :16, 208:] = patch
+            
+            if self.config.get('focal_loss', False):
+                outputs = self.model(images).squeeze(1)
+                loss = criterion(outputs, targets.float())
+            else:
+                outputs = self.model(images)
+                loss = criterion(outputs, targets)
+            
+            loss.backward()
+            optimizer.step()
+            
+            total_loss += loss.item()
+            
+            # Get predictions
+            if self.config.get('focal_loss', False):
+                probs = torch.sigmoid(outputs)
+                preds = (probs >= finetune_config['threshold']).long()
+            else:
+                probs = torch.softmax(outputs, dim=1)
+                preds = torch.argmax(outputs, dim=1)
+            
+            all_preds.extend(preds.cpu().numpy())
+            all_targets.extend(targets.cpu().numpy())
+            
+            if self.config.get('focal_loss', False):
+                all_probs.extend(probs.detach().cpu().numpy())
+            else:
+                all_probs.extend(probs[:, 1].detach().cpu().numpy())
+            
+            pbar.set_postfix({
+                'loss': f'{loss.item():.4f}',
+                'avg_loss': f'{total_loss/(batch_idx+1):.4f}'
+            })
+        
+        avg_loss = total_loss / len(train_loader)
+        metrics = MetricsCalculator.calculate_metrics(all_targets, all_preds, all_probs)
+        
+        return avg_loss, metrics
+    
+    def _final_threshold_tuning_and_test(self, all_folds_true_labels, all_folds_predicted_probs,
+                                        test_df: pd.DataFrame, main_data_root: str, finetune_config: Dict):
+        """Perform threshold tuning and final test evaluation."""
+        self.logger.info("Performing threshold tuning and final test evaluation...")
+        
+        # Combine all validation results
+        combined_true_labels = [label for sublist in all_folds_true_labels for label in sublist]
+        combined_predicted_probs = [prob for sublist in all_folds_predicted_probs for prob in sublist]
+        
+        # Find optimal threshold
+        precisions, recalls, thresholds = precision_recall_curve(combined_true_labels, combined_predicted_probs)
+        f1_scores = 2 * (precisions * recalls) / (precisions + recalls + 1e-10)
+        optimal_idx = np.argmax(f1_scores)
+        optimal_threshold = thresholds[optimal_idx]
+        
+        self.logger.info(f"Optimal threshold for fine-tuned model: {optimal_threshold:.4f}")
+        self.logger.info(f"F1-Score at optimal threshold: {f1_scores[optimal_idx]:.4f}")
+        
+        # Final test evaluation with ensemble of fine-tuned models
+        self._final_test_evaluation_finetuned(test_df, main_data_root, optimal_threshold, finetune_config)
+    
+    def _final_test_evaluation_finetuned(self, test_df: pd.DataFrame, data_root: str, 
+                                       optimal_threshold: float, finetune_config: Dict):
+        """Evaluate fine-tuned models on test set."""
+        self.logger.info("\nFinal Test Set Evaluation (Fine-tuned Models)")
+        self.logger.info("-" * 50)
+        
+        # Save test split
+        test_path = os.path.join(finetune_config['output_dir'], 'final_test_split.csv')
+        test_df.to_csv(test_path, index=False)
+        
+        # Create test dataset
+        test_dataset = BreastCancerDataset(
+            csv_path=test_path, 
+            data_root=data_root, 
+            transform=self.val_transform,
+            target_col=self.config.get('target_col', 'cancer'),
+            include_metadata=self.include_metadata,
+            data_root_external=data_root
+        )
+        
+        test_loader = DataLoader(
+            test_dataset, 
+            batch_size=finetune_config.get('batch_size', 32),
+            shuffle=False, 
+            num_workers=self.config.get('num_workers', 4)
+        )
+        
+        # Load all fine-tuned models
+        models = []
+        k_folds = self.config.get("k_folds", 4)
+        for fold in range(1, k_folds + 1):
+            search_pattern = os.path.join(finetune_config['output_dir'], f'finetuned_best_model_fold_{fold}_epoch_*.pth')
+            found_models = glob.glob(search_pattern)
+            
+            if found_models:
+                model_path = found_models[0]
+                fold_model = ModelFactory.create_model(
+                    self.config['model_name'],
+                    num_classes=self.config.get('num_classes', 1),
+                    pretrained=False
+                )
+                fold_model.load_state_dict(torch.load(model_path, map_location=self.device))
+                fold_model.to(self.device)
+                fold_model.eval()
+                models.append(fold_model)
+                self.logger.info(f"Loaded fine-tuned model from fold {fold}")
+        
+        if not models:
+            self.logger.error("No fine-tuned models found for evaluation!")
+            return
+        
+        # Ensemble evaluation
+        total_loss = 0.0
+        all_preds = []
+        all_targets = []
+        all_probs = []
+        
+        if finetune_config.get('focal_loss', False):
+            criterion = FocalLoss(alpha=0.98, gamma=2)
+        else:
+            criterion = nn.CrossEntropyLoss()
+        
+        with torch.no_grad():
+            pbar = tqdm(test_loader, desc='Test [Fine-tuned Ensemble]')
+            for batch_idx, (images, targets, metadata) in enumerate(pbar):
+                images, targets, metadata = images.to(self.device), targets.to(self.device), metadata.to(self.device)
+                
+                if self.patch_producer:
+                    patch = self.patch_producer(metadata)
+                    images[:, :, :16, 208:] = patch
+                
+                # Ensemble prediction
+                outputs_list = [model(images) for model in models]
+                ensemble_outputs = torch.stack(outputs_list).mean(dim=0)
+                
+                if finetune_config.get('focal_loss', False):
+                    loss = criterion(ensemble_outputs.squeeze(1), targets.float())
+                else:
+                    loss = criterion(ensemble_outputs, targets)
+                
+                total_loss += loss.item()
+                
+                # Get predictions
+                if finetune_config.get('focal_loss', False):
+                    probs = torch.sigmoid(ensemble_outputs)
+                    preds = (probs >= optimal_threshold).long()
+                else:
+                    probs = torch.softmax(ensemble_outputs, dim=1)
+                    preds = torch.argmax(ensemble_outputs, dim=1)
+                
+                all_preds.extend(preds.cpu().numpy())
+                all_targets.extend(targets.cpu().numpy())
+                
+                if finetune_config.get('focal_loss', False):
+                    all_probs.extend(probs.detach().cpu().numpy())
+                else:
+                    all_probs.extend(probs[:, 1].cpu().numpy())
+                
+                pbar.set_postfix({
+                    'loss': f'{loss.item():.4f}',
+                    'avg_loss': f'{total_loss/(batch_idx+1):.4f}'
+                })
+        
+        test_loss = total_loss / len(test_loader)
+        test_metrics = MetricsCalculator.calculate_metrics(all_targets, all_preds, all_probs)
+        
+        # Save predicted probabilities to the fine-tuned test CSV file
+        test_df_with_probs = test_df.copy()
+        test_df_with_probs['predicted_prob'] = [float(p) for p in all_probs]
+        test_df_with_probs.to_csv(test_path, index=False)
+        self.logger.info(f"Updated fine-tuned {test_path} with predicted probabilities.")
+        
+        self.logger.info(f"Fine-tuned Test Loss: {test_loss:.4f}")
+        self.logger.info(f"Fine-tuned Test Accuracy: {test_metrics['accuracy']:.4f}")
+        self.logger.info(f"Fine-tuned Test Balanced Accuracy: {test_metrics['balanced_accuracy']:.4f}")
+        self.logger.info(f"Fine-tuned Test pF1: {test_metrics['pF1']:.4f}")
+        self.logger.info(f"Fine-tuned Test macroF1: {test_metrics['macroF1']:.4f}")
+        self.logger.info(f"Fine-tuned Test AUC-ROC: {test_metrics.get('auc_roc', 0.0):.4f}")
+        self.logger.info(f"Fine-tuned Test Recall: {test_metrics['recall']:.4f}")
+        self.logger.info(f"Fine-tuned Test Precision: {test_metrics['precision']:.4f}")
+        
+        # Save results
+        results = {
+            'test_loss': test_loss,
+            'test_metrics': {k: (v.item() if isinstance(v, np.generic) else float(v)) 
+                           for k, v in test_metrics.items()},
+            'optimal_threshold': optimal_threshold,
+            'config': finetune_config
+        }
+        
+        results_path = os.path.join(finetune_config['output_dir'], 'final_finetuned_test_results.json')
+        with open(results_path, 'w') as f:
+            json.dump(results, f, indent=2)
+        
+        self.logger.info(f"Fine-tuning results saved to {results_path}")
+    
+    def _print_fold_results(self, fold_results: Dict[str, List[float]], prefix: str = ""):
+        """Print summary of fold results with optional prefix."""
+        title = f"{prefix} " if prefix else ""
+        self.logger.info("\n" + "="*50)
+        self.logger.info(f"{title}K-FOLD CROSS VALIDATION RESULTS")
+        self.logger.info("="*50)
+        
+        for i, fold in enumerate(fold_results['fold']):
+            self.logger.info(
+                f"Fold {fold}: "
+                f"Acc: {fold_results['val_accuracy'][i]:.4f}, "
+                f"Balanced Acc: {fold_results['val_balanced_accuracy'][i]:.4f}, "
+                f"pF1: {fold_results['val_pF1'][i]:.4f}, "
+                f"MacroF1: {fold_results['val_macroF1'][i]:.4f}, "
+                f"AUC-ROC: {fold_results['val_auc_roc'][i]:.4f}, "
+                f"Recall: {fold_results['val_recall'][i]:.4f}, "
+                f"Precision: {fold_results['val_precision'][i]:.4f}"
+            )
+        
+        # Calculate means and stds
+        mean_acc = np.mean(fold_results['val_accuracy'])
+        std_acc = np.std(fold_results['val_accuracy'])
+        mean_bal_acc = np.mean(fold_results['val_balanced_accuracy'])
+        std_bal_acc = np.std(fold_results['val_balanced_accuracy'])
+        mean_pf1 = np.mean(fold_results['val_pF1'])
+        std_pf1 = np.std(fold_results['val_pF1'])
+        mean_macro_f1 = np.mean(fold_results['val_macroF1'])
+        std_macro_f1 = np.std(fold_results['val_macroF1'])
+        mean_auc = np.mean(fold_results['val_auc_roc'])
+        std_auc = np.std(fold_results['val_auc_roc'])
+        mean_recall = np.mean(fold_results['val_recall'])
+        std_recall = np.std(fold_results['val_recall'])
+        mean_precision = np.mean(fold_results['val_precision'])
+        std_precision = np.std(fold_results['val_precision'])
+        
+        self.logger.info("-" * 50)
+        self.logger.info(f"{title}Mean Accuracy: {mean_acc:.4f} ± {std_acc:.4f}")
+        self.logger.info(f"{title}Mean Balanced Accuracy: {mean_bal_acc:.4f} ± {std_bal_acc:.4f}")
+        self.logger.info(f"{title}Mean pF1 Score: {mean_pf1:.4f} ± {std_pf1:.4f}")
+        self.logger.info(f"{title}Mean macroF1 Score: {mean_macro_f1:.4f} ± {std_macro_f1:.4f}")
+        self.logger.info(f"{title}Mean AUC-ROC: {mean_auc:.4f} ± {std_auc:.4f}")
+        self.logger.info(f"{title}Mean Recall: {mean_recall:.4f} ± {std_recall:.4f}")
+        self.logger.info(f"{title}Mean Precision: {mean_precision:.4f} ± {std_precision:.4f}")
+        self.logger.info("="*50)
     
     def _train_fold(self, train_loader: DataLoader, val_loader: DataLoader, fold: int, start_epoch: int = 0) -> Tuple[Dict[str, float], List[int], List[float]]:
         """Train a single fold."""
@@ -1129,51 +1713,7 @@ class BreastCancerTrainer:
         # Currently: return best_val_metrics
         # New: return best_val_metrics, best_val_true_labels, best_val_predicted_probs
         return best_val_metrics, best_val_true_labels, best_val_predicted_probs
-    
-    def _print_fold_results(self, fold_results: Dict[str, List[float]]):
-        """Print summary of fold results."""
-        self.logger.info("\n" + "="*50)
-        self.logger.info("K-FOLD CROSS VALIDATION RESULTS")
-        self.logger.info("="*50)
-        
-        for i, fold in enumerate(fold_results['fold']):
-            self.logger.info(
-                f"Fold {fold}: "
-                f"Acc: {fold_results['val_accuracy'][i]:.4f}, "
-                f"Balanced Acc: {fold_results['val_balanced_accuracy'][i]:.4f}, "
-                f"pF1: {fold_results['val_pF1'][i]:.4f}, "
-                f"MacroF1: {fold_results['val_macroF1'][i]:.4f}, "
-                f"AUC-ROC: {fold_results['val_auc_roc'][i]:.4f}, "
-                f"Recall: {fold_results['val_recall'][i]:.4f}, "
-                f"Precision: {fold_results['val_precision'][i]:.4f}"
-            )
-        
-        # Calculate means and stds
-        mean_acc = np.mean(fold_results['val_accuracy'])
-        std_acc = np.std(fold_results['val_accuracy'])
-        mean_bal_acc = np.mean(fold_results['val_balanced_accuracy'])
-        std_bal_acc = np.std(fold_results['val_balanced_accuracy'])
-        mean_pf1 = np.mean(fold_results['val_pF1'])
-        std_pf1 = np.std(fold_results['val_pF1'])
-        mean_macro_f1 = np.mean(fold_results['val_macroF1'])
-        std_macro_f1 = np.std(fold_results['val_macroF1'])
-        mean_auc = np.mean(fold_results['val_auc_roc'])
-        std_auc = np.std(fold_results['val_auc_roc'])
-        mean_recall = np.mean(fold_results['val_recall'])
-        std_recall = np.std(fold_results['val_recall'])
-        mean_precision = np.mean(fold_results['val_precision'])
-        std_precision = np.std(fold_results['val_precision'])
-        
-        self.logger.info("-" * 50)
 
-        self.logger.info(f"Mean Accuracy: {mean_acc:.4f} ± {std_acc:.4f}")
-        self.logger.info(f"Mean Balanced Accuracy: {mean_bal_acc:.4f} ± {std_bal_acc:.4f}")
-        self.logger.info(f"Mean pF1 Score: {mean_pf1:.4f} ± {std_pf1:.4f}")
-        self.logger.info(f"Mean macroF1 Score: {mean_macro_f1:.4f} ± {std_macro_f1:.4f}")
-        self.logger.info(f"Mean AUC-ROC: {mean_auc:.4f} ± {std_auc:.4f}")
-        self.logger.info(f"Mean Recall: {mean_recall:.4f} ± {std_recall:.4f}")
-        self.logger.info(f"Mean Precision: {mean_precision:.4f} ± {std_precision:.4f}")
-        self.logger.info("="*50)
     
     # only test model 5
     # def _final_test_evaluation(self, test_df: pd.DataFrame, data_root: str):
@@ -1372,9 +1912,10 @@ class BreastCancerTrainer:
             for k, v in test_metrics.items()
         }
 
-        # --- Save predicted probabilities to the combined evaluation CSV ---
-        combined_test_df['predicted_prob'] = [float(p) for p in all_probs]
-        combined_test_df.to_csv(test_path, index=False)
+        # Save predicted probabilities to the test CSV file
+        test_df_with_probs = test_df.copy()
+        test_df_with_probs['predicted_prob'] = [float(p) for p in all_probs]
+        test_df_with_probs.to_csv(test_path, index=False)
         self.logger.info(f"Updated {test_path} with predicted probabilities.")
         
         self.logger.info(f"Test Loss: {test_loss:.4f}")

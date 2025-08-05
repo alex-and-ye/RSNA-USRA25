@@ -51,7 +51,7 @@ def main():
         'epochs': 150,               # More epochs for small dataset
         'warmup_epochs': 0,          # No warmup for small batch
         'patience': 30,              # Increased patience
-        'num_workers': 4,            
+        'num_workers': 6,            
         'k_folds': 4,                # Reduced to 4 for more training data per fold
         'target_col': 'cancer',
         'output_dir': 'outputs/DDM_CESM_only',
@@ -70,10 +70,31 @@ def main():
     # Create trainer
     trainer = BreastCancerTrainer(config)
     
-    # Run K-fold cross validation
+    # Run K-fold cross validation on DDM dataset
     fold_results = trainer.train_with_kfold(csv_path, data_root, data_root_external, k_folds=config["k_folds"], resume=False)
     
-    print("Training completed successfully!")
+    print("DDM training completed successfully!")
+    
+    # Fine-tune on main RSNA dataset
+    print("\nStarting fine-tuning on main RSNA dataset...")
+    main_csv_path = 'train_expanded.csv'  # Main dataset CSV (cleaned column names)
+    main_data_root = 'processed_data'     # Main dataset .npy files
+    ddm_output_dir = config['output_dir']  # Where DDM models were saved
+    
+    finetune_results = trainer.fine_tune_on_main_dataset(
+        main_csv_path=main_csv_path,
+        main_data_root=main_data_root, 
+        ddm_output_dir=ddm_output_dir,
+        k_folds=config["k_folds"]
+    )
+    
+    print("Fine-tuning completed successfully!")
+    print("\n🎉 COMPLETE PIPELINE FINISHED! 🎉")
+    print("=" * 50)
+    print("✅ Step 1: DDM-CESM training completed")
+    print("✅ Step 2: Fine-tuning on main RSNA dataset completed") 
+    print("📊 Check output directories for detailed results and models")
+    print("📈 Final test evaluation performed on main dataset")
 
     """ to test the final_test_evaluation
 
