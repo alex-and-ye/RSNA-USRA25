@@ -51,7 +51,7 @@ def main():
         'epochs': 150,               # More epochs for small dataset
         'warmup_epochs': 0,          # No warmup for small batch
         'patience': 30,              # Increased patience
-        'num_workers': 6,            
+        'num_workers': 4,            
         'k_folds': 4,                # Reduced to 4 for more training data per fold
         'target_col': 'cancer',
         'output_dir': 'outputs/DDM_CESM_only',

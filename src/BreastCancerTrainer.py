@@ -1080,7 +1080,6 @@ class BreastCancerTrainer:
             mode='max', 
             factor=0.5, 
             patience=3,  # More aggressive for fine-tuning
-            verbose=True
         )
         
         # Setup loss function with class weights for highly imbalanced data
