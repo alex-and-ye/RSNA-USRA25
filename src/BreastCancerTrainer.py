@@ -1784,6 +1784,7 @@ class BreastCancerTrainer:
         
         # Save test split
         test_path = os.path.join(self.config.get('output_dir', 'outputs'), 'final_test_split.csv')
+        # test_path = os.path.join(self.config.get('output_dir', 'outputs'), 'final_test_split_on_CESM.csv')
         test_df.to_csv(test_path, index=False)
         
         # Create test dataset

@@ -86,7 +86,7 @@ class BreastCancerDataset(Dataset):
         """Check if this is DDM/CESM data based on naming pattern."""
         # DDM data has image_ids like 'P1_L_DM_MLO', 'P2_R_DM_CC', etc.
         scan_id_str = str(scan_id)
-        return ('_DM_' in scan_id_str and scan_id_str.startswith('P')) or str(patient_id).startswith('D')
+        return ('_DM_' in scan_id_str and scan_id_str.startswith('P')) #or str(patient_id).startswith('D')
     
     # Keep the old method name for backward compatibility
     def _is_external_data(self, patient_id: str, scan_id: str) -> bool:

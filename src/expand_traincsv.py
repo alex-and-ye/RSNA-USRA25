@@ -16,8 +16,8 @@ def preprocess_main_dataset():
     we can call it from the `__main__` block below.
     """
 
-    input_csv = 'train.csv'
-    output_csv = 'train_expanded.csv'
+    input_csv = 'train_undersampling.csv'
+    output_csv = 'train_undersampling_expanded.csv'
 
     df = pd.read_csv(input_csv)
 
@@ -218,8 +218,8 @@ def preprocess_external_dataset():
 if __name__ == '__main__':
     # Uncomment whichever preprocessing you want to run ↓↓↓
 
-    # preprocess_main_dataset()
-    preprocess_external_dataset()
+    preprocess_main_dataset()
+    # preprocess_external_dataset()
 
     # For example, if you only want the main dataset, simply comment out the
     # external call:
