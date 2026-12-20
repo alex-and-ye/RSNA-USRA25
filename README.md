@@ -148,7 +148,7 @@ However, none of these approaches significantly improved the model’s performan
 * **Destructive patching** with a size of **16×16** performed slightly better than no patching or **32×32**, though the difference was not significant (less than 3% test F1).
 * **Model performance ranking:** EfficientNetB0 > DenseNet121 > ResNet50 > ViT = ConvNeXt-Tiny.
   → Lighter models tended to perform better, while larger models overfitted more easily.
-* No significant difference between using **DICOM** (converted to NumPy arrays) and **PNG** formats.
+* No significant difference between using **DICOM** (converted to NumPy arrays) and **PNG** formats. Converting the images to **PNG** saves a substantial amount of disk space without any loss in prediction quality, so PNG is the preferred storage format.
 * Augmentation techniques such as class weighting or oversampling did not improve performance on the positive class, likely because the augmentations (flip, rotation, brightness, noise, etc.) were not strong enough.
 * Adding external positive samples to the training set did not help. The model tended to distinguish external data from the RSNA dataset and predict all external samples as positive, while performance on the RSNA positive cases remained poor. This is likely due to a **distribution shift** between datasets.
 * Models trained on **balanced data** (for example, 21.37% positives in 3,000 samples) achieved a **pF1 of about 0.48**, but performance dropped sharply when tested on real-world imbalanced data.
