@@ -1,2 +1,17 @@
 data
 myenv/
+data_512/
+data_1024/
+outputs/
+processed_data/
+__pycache__/
+plots/
+.local/
+manifest-1616439774456/
+CMMD/
+external_PNG_512/
+processed_external_data/
+weights/
+CESM-external/
+processed_CESM-external/
+physionet.org/
